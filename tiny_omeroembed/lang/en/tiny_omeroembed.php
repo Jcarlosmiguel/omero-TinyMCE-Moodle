@@ -24,6 +24,8 @@
 
 defined('MOODLE_INTERNAL') || die();
 
+$string['allowedmodules'] = 'Available in';
+$string['allowedmodules_desc'] = 'The toolbar button, menu item and Insert menu entry only appear while editing content in these activity/resource types - anything unticked, including the question bank (quiz-local, course-level or the qbank activity), will not offer it. Outside a specific activity (for example when creating a brand new one, before it has been saved) this setting does not apply, and the button is offered as before.';
 $string['buttontitle'] = 'Insert OMERO slide';
 $string['helptabbody'] = '<p>The <strong>Insert OMERO slide</strong> button (in the toolbar, and in the Insert menu) opens a live, pannable slide viewer - pick a subject account and image, write your commentary alongside it, and insert the finished embed directly into this text. No HTML or URLs to type by hand.</p><p>With the cursor on or inside an existing embed, the same button re-opens it pre-filled with that embed\'s current settings, ready to change.</p><p><a href="{$a}" target="_blank" rel="noopener">Read the full visual guide</a> for a step-by-step walkthrough with screenshots.</p>';
 $string['helptabtitle'] = 'OMERO slide embed';

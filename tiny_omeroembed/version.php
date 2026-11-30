@@ -125,11 +125,38 @@ defined('MOODLE_INTERNAL') || die();
 // 1.1.1's zip had already been built once, and Marketplace needs a new
 // version to carry updated release notes. Bumped solely for that; same
 // as 1.1.1 otherwise.
-$plugin->version   = 2026112501;
+//
+// 2026113000 (1.1.3): real bug, caught during the post-demo review -
+// the toolbar button was appearing on a hotspot question's own
+// "Question text" and "General feedback" fields, traced to those being
+// ordinary editor fields core's own question_edit_form adds to every
+// question type (not something qtype_omerohotspot/qtype_omerohotspotmulti
+// do themselves - confirmed directly against core). New admin setting,
+// allowedmodules (settings.php), lets the site choose which activity/
+// resource types actually offer this button; classes/plugininfo.php's
+// is_enabled() checks a CONTEXT_MODULE context's own modname against it
+// for a real activity. Deliberately not another entry in commands.js's
+// existing id_introeditor-style exclusion list - that only ever covers
+// whichever specific field id someone happens to notice next, where a
+// module's own name is the stable, documented thing to check instead.
+// Questions needed a second check, not just modname: live-verified this
+// site's own course-level question bank puts a question's own editor at
+// CONTEXT_COURSE, same level as other course-level forms, so modname
+// alone doesn't catch it. Core does set $PAGE->pagetype unconditionally
+// to 'question-type-' . $qtype for every question type though (see
+// question/bank/editquestion/question.php) - checked against the same
+// setting's own pseudo-key, 'questionbank'. Deliberately opt-out, not
+// opt-in: every real module defaults to on, and only questionbank
+// defaults to off - this plugin has no way to know whether some other
+// site relies on the button somewhere other than Page/Lesson/Book/Label
+// today, so defaulting to a short allowlist would have silently broken
+// that on upgrade. An upgrading site sees no change in behaviour
+// anywhere except the one confirmed problem spot.
+$plugin->version   = 2026113000;
 $plugin->requires  = 2024100100;
 $plugin->component = 'tiny_omeroembed';
 $plugin->supported = [405, 503]; // Inclusive range (4.5-5.3) - core requires exactly [min, max], not a discrete list.
-$plugin->release   = '1.1.2';
+$plugin->release   = '1.1.3';
 $plugin->maturity  = MATURITY_STABLE;
 // Hard runtime dependency, not just thematic bundling - ui.js opens
 // local_omeroembed's own author.php by URL directly (see amd/src/ui.js),
