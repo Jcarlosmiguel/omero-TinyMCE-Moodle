@@ -215,6 +215,15 @@ class qtype_omerohotspot_edit_form extends question_edit_form {
 
         if (empty($data['subjectid'])) {
             $errors['subjectid'] = get_string('required');
+        } else if (!\local_omeroembed\subject_repository::get_by_id_for_user(
+            (int) $data['subjectid'],
+            $this->qtypeobj_userid()
+        )) {
+            // Nice inline error for the normal case; save_question_options()
+            // repeats this same check as the real boundary, since this form
+            // isn't the only way to reach it (import, generators, web
+            // services - same reasoning as the geometry checks below).
+            $errors['subjectid'] = get_string('subjectnotowned', 'qtype_omerohotspot');
         }
         if (empty($data['imageid']) && empty($data['datasetid'])) {
             $errors['imageid'] = get_string('missingimageordataset', 'local_omeroembed');

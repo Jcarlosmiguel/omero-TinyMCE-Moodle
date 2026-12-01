@@ -117,10 +117,29 @@ $plugin->component = 'qtype_omerohotspot';
 // admin/cli/upgrade.php run on both Moodle 4.5.16 and 5.3.1 (the latest
 // point releases as of 2026-11-25), with no dependency/version-mismatch
 // error.
-$plugin->version   = 2026112501;
+//
+// 2026120100 (1.1.3): real security fix, from a security review
+// (Ferenc Lengyel/VLE-265, GitHub Copilot finding). save_question_options()
+// trusted the submitted subjectid with no check that the current user
+// actually owns it - the edit form's own subject picker only ever lists
+// the current user's own subjects, but that was a client-side restriction
+// only. A tampered submission naming a different user's subject would
+// save successfully, and if that other user's subject happened to teach
+// the same course, proxy.php's own resolve_for_course() access check
+// would pass at view time, silently attaching their OMERO connection to
+// the question without their knowledge or consent. Now checked against
+// local_omeroembed\subject_repository::get_by_id_for_user() - the same
+// ownership check mysubjects.php's own edit form already relies on - both
+// in the edit form's own validation() (a normal inline error) and again
+// in save_question_options() itself (the real boundary, since the form
+// isn't the only way to reach it: import, generators, web services).
+// Verified live: a tampered subjectid belonging to a different user is
+// rejected and never reaches the database; the current user's own
+// subjects save exactly as before.
+$plugin->version   = 2026120100;
 $plugin->requires  = 2024100100;
 $plugin->maturity  = MATURITY_STABLE;
-$plugin->release   = '1.1.2';
+$plugin->release   = '1.1.3';
 $plugin->supported = [405, 503]; // Inclusive range (4.5-5.3) - core requires exactly [min, max], not a discrete list.
 
 // Reuses local_omeroembed's proxy.php (the entire locked-down OMERO-

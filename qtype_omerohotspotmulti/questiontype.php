@@ -44,7 +44,18 @@ class qtype_omerohotspotmulti extends question_type {
      * @return bool
      */
     public function save_question_options($question) {
-        global $DB;
+        global $DB, $USER;
+
+        // Same ownership check as qtype_omerohotspot's own identical fix -
+        // see its own save_question_options() for the full reasoning. The
+        // edit form's subject picker only ever lists the current user's
+        // own subjects; nothing previously stopped a submitted subjectid
+        // from naming a different user's subject entirely. Confirmed real
+        // via a security review (Ferenc Lengyel/VLE-265, GitHub Copilot
+        // finding).
+        if (!\local_omeroembed\subject_repository::get_by_id_for_user((int) $question->subjectid, (int) $USER->id)) {
+            throw new \moodle_exception('subjectnotowned', 'qtype_omerohotspotmulti');
+        }
 
         $regions = json_decode($question->geometry ?? '', true);
         if (!is_array($regions) || count($regions) < 1) {

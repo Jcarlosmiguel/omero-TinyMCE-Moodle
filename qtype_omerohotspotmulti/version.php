@@ -97,10 +97,18 @@ $plugin->component = 'qtype_omerohotspotmulti';
 // admin/cli/upgrade.php run on both Moodle 4.5.16 and 5.3.1 (the latest
 // point releases as of 2026-11-25), with no dependency/version-mismatch
 // error.
-$plugin->version   = 2026112501;
+//
+// 2026120100 (1.1.3): same security fix as qtype_omerohotspot's own
+// identical 2026120100 entry - see that plugin's own version.php for the
+// full explanation (a security review, Ferenc Lengyel/VLE-265, GitHub
+// Copilot finding: save_question_options() trusted a submitted subjectid
+// with no ownership check). Verified live the same way: a tampered
+// subjectid belonging to a different user is rejected, the current
+// user's own subjects save exactly as before.
+$plugin->version   = 2026120100;
 $plugin->requires  = 2024100100;
 $plugin->maturity  = MATURITY_STABLE;
-$plugin->release   = '1.1.2';
+$plugin->release   = '1.1.3';
 $plugin->supported = [405, 503]; // Inclusive range (4.5-5.3) - core requires exactly [min, max], not a discrete list.
 
 // A sibling of qtype_omerohotspot, not a mode of it - a click is correct

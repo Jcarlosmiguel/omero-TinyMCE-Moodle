@@ -43,7 +43,24 @@ class qtype_omerohotspot extends question_type {
      * @return bool
      */
     public function save_question_options($question) {
-        global $DB;
+        global $DB, $USER;
+
+        // The edit form's own subject picker only ever lists the current
+        // user's own subjects (see edit_omerohotspot_form.php's own
+        // qtypeobj_userid()), but that's a client-side restriction only -
+        // nothing previously stopped a submitted subjectid from naming a
+        // different user's subject entirely. If that other user's subject
+        // happens to teach the same course, proxy.php's own
+        // resolve_for_course() check (added for the same underlying
+        // concern) would pass, silently attaching their OMERO connection
+        // to this question without their knowledge or consent. Confirmed
+        // real via a security review (Ferenc Lengyel/VLE-265,
+        // GitHub Copilot finding). Reusing the same ownership check
+        // mysubjects.php's own edit form already relies on, rather than
+        // inventing a second one.
+        if (!\local_omeroembed\subject_repository::get_by_id_for_user((int) $question->subjectid, (int) $USER->id)) {
+            throw new \moodle_exception('subjectnotowned', 'qtype_omerohotspot');
+        }
 
         $decodedgeometry = json_decode($question->geometry ?? '', true);
         if (!is_array($decodedgeometry)) {
