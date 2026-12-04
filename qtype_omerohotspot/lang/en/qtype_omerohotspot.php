@@ -34,7 +34,6 @@ $string['invalidgeometry'] = 'The drawn correct-answer region is not valid (for 
 $string['loadslide'] = 'Load slide';
 $string['loadslidehelp'] = 'Choose a subject account and image, click "Load slide" below, then drag an ellipse or rectangle over the correct answer directly on the slide.';
 $string['missinggeometry'] = 'No correct-answer region has been drawn yet - load the slide below and drag out the correct region before saving.';
-$string['subjectnotowned'] = 'That OMERO subject does not belong to your own account - pick one of your own registered subjects.';
 $string['needscoursecontext'] = 'This question needs to be created inside a course (or activity) question bank - the slide preview needs a real course to check permissions against.';
 $string['openingviewhelp'] = 'Optional: pan/zoom the slide above to the position you want a student to see it at, then click "Set as opening view". Skip this and the slide just opens at OMERO\'s own default view (the whole slide, default zoom).';
 $string['pleaseclickimage'] = 'Please click a location on the image.';
@@ -47,3 +46,4 @@ $string['pluginnamesummary'] = 'The student clicks a location on a whole-slide O
 
 $string['privacy:metadata'] = 'The OMERO hotspot question type does not store any personal data itself - a student\'s clicked coordinates and grade are recorded by Moodle\'s own question engine (question_attempt_step_data), already covered by that subsystem\'s own privacy provider.';
 $string['regionpreview'] = 'Correct answer region';
+$string['subjectnotowned'] = 'That OMERO subject does not belong to your own account - pick one of your own registered subjects.';
