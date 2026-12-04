@@ -557,6 +557,7 @@ if ($contenttype && str_contains($contenttype, 'text/css')) {
 
         $rewritten = inject_overlay_hide_css($rewritten, $hideflags);
         $rewritten = inject_disable_rotate_interaction($rewritten);
+        $rewritten = inject_tap_script($rewritten);
         // Disabled for now - comparing raw, unmodified iviewer behaviour
         // across cases before deciding what (if anything) to fix here vs
         // upstream. inject_fit_padding_view_script() itself is untouched
@@ -1289,6 +1290,20 @@ function local_omeroembed_versioned_script_url(string $filename): \moodle_url {
         $version = get_config('local_omeroembed', 'version');
     }
     return new \moodle_url('/local/omeroembed/js/' . $filename, ['v' => $version]);
+}
+
+/**
+ * Injects js/tap.js, which every script that reacts to a click on the slide
+ * uses to hear finger taps as well (see that file). Added before all of
+ * them, so it is always defined by the time they run.
+ *
+ * @param string $body
+ * @return string
+ */
+function inject_tap_script(string $body): string {
+    $srcscript = '<script src="' . local_omeroembed_versioned_script_url('tap.js')->out(false) . '"></script>';
+    $withscript = preg_replace('#(</head>)#i', $srcscript . '$1', $body, 1);
+    return $withscript !== null ? $withscript : ($body . $srcscript);
 }
 
 /**

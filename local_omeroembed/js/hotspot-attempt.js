@@ -119,7 +119,13 @@
             viewportEl.style.position = 'relative';
         }
 
-        viewportEl.addEventListener('click', onViewportClick);
+        // Finger taps as well as mouse clicks - see js/tap.js for why a
+        // plain click listener is not enough on a touch screen.
+        if (window.localOmeroembedOnTap) {
+            window.localOmeroembedOnTap(viewportEl, onViewportClick);
+        } else {
+            viewportEl.addEventListener('click', onViewportClick);
+        }
     }
 
     init();

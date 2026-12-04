@@ -89,6 +89,13 @@ $PAGE->set_title(get_string('heatmaptitle', 'local_omeroembed'));
 $PAGE->set_heading($course->fullname);
 
 $settings = tracking_repository::get_settings($embedid);
+// The stored viewer address is rebuilt for the address this site has now
+// (see tracking_repository::stored_sourceurl()). One that cannot be rebuilt
+// is treated as not set up, never used as it stands: it becomes the source
+// of an iframe further down.
+if ($settings['sourceurl'] !== '') {
+    $settings['sourceurl'] = (string) tracking_repository::stored_sourceurl($settings['sourceurl'], $courseid);
+}
 
 // SECURITY: both checks here matter, not just one. PARAM_URL only
 // validates that $sourceurlparam looks like a URL - it does NOT restrict
@@ -346,11 +353,8 @@ echo html_writer::end_div();
 // iframe src, never stored as part of it - so it has to be added back
 // here explicitly, or inject_heatmap_view_script() would see an empty
 // embedid and the resulting page would have nothing to query samples for.
-// Rebuilt from its parts where it can be (always, for anything stored
-// since the December 2026 audit) - see canonical_sourceurl()'s own docblock.
-$heatmapsrcurl = new moodle_url(
-    tracking_repository::canonical_sourceurl($settings['sourceurl'], $courseid) ?? $settings['sourceurl']
-);
+// Already rebuilt from its parts where the settings were loaded above.
+$heatmapsrcurl = new moodle_url($settings['sourceurl']);
 $heatmapsrcurl->param('heatmap', 1);
 $heatmapsrcurl->param('embedid', $embedid);
 

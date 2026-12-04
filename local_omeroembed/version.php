@@ -644,10 +644,26 @@ defined('MOODLE_INTERNAL') || die();
 // - The scan of existing content (upgrade step 2026120400 and the CLI
 // script) no longer counts text written by students.
 // - Privacy registry: three staff-attribution fields declared.
-$plugin->version   = 2026120402;
+//
+// 2026120403 (1.10.1): three fixes found by running every page in
+// Chromium, Firefox and WebKit at desktop, iPad and phone sizes.
+// - js/tap.js (new), used by every script that reacts to a click on the
+// slide: the viewer cancels the default handling of a press on the slide,
+// and a browser that then sends no "click" for a finger tap (seen in
+// WebKit) left tapping the slide doing nothing - no answer to a hotspot
+// question, no pin. A finger or pen tap is now recognised from the press
+// and release themselves; the mouse is unchanged.
+// - heatmap.php: the stored viewer address began with the address the
+// site had when tracking was first set up, and was used as it stood. After
+// a move (http to https, a new domain) the heatmap's slide did not load.
+// It is now rebuilt for the present address every time
+// (tracking_repository::stored_sourceurl()), and one that cannot be
+// rebuilt is treated as not set up instead of being used unchecked.
+// No database change.
+$plugin->version   = 2026120403;
 $plugin->requires  = 2024100100;         // Requires this Moodle version (4.5+).
 $plugin->component = 'local_omeroembed'; // Full name of the plugin (used for diagnostics).
-$plugin->release   = '1.10.0';
+$plugin->release   = '1.10.1';
 $plugin->maturity  = MATURITY_STABLE;
 // Supported must be a strict [min, max] pair (core validates count()==2
 // in lib/classes/plugininfo/base.php - anything else throws a

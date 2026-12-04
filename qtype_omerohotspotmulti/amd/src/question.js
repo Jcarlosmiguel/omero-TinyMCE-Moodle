@@ -26,7 +26,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-import FormChangeChecker from 'core_form/changechecker';
+import * as FormChangeChecker from 'core_form/changechecker';
 
 /**
  * @param {String} containerId id of the outer div for this question (question-<usageid>-<slot>).

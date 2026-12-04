@@ -375,6 +375,32 @@ class tracking_repository {
     }
 
     /**
+     * The viewer address to use for an address that is already stored.
+     *
+     * A stored address begins with the address the site had when it was
+     * saved. After the site moves (http to https, a new domain, a restore
+     * onto another host) that beginning no longer matches, and using the
+     * stored value as it stands points the heatmap viewer at the old
+     * address, where it cannot load. Only the part after proxy.php/ is
+     * kept, and the address is rebuilt for this site by
+     * canonical_sourceurl(), with all of its checks.
+     *
+     * @param string $stored
+     * @param int $courseid
+     * @return string|null The rebuilt address, or null if $stored is not one.
+     */
+    public static function stored_sourceurl(string $stored, int $courseid): ?string {
+        $marker = '/local/omeroembed/proxy.php/';
+        $pos = strpos($stored, $marker);
+        $query = strpos($stored, '?');
+        if ($pos === false || ($query !== false && $query < $pos)) {
+            return null;
+        }
+        $prefix = (new \moodle_url('/local/omeroembed/proxy.php'))->out(false) . '/';
+        return self::canonical_sourceurl($prefix . substr($stored, $pos + strlen($marker)), $courseid);
+    }
+
+    /**
      * Whether a tracking row exists for this embed in this course. Unlike
      * verify_course(), an embed nobody has set up yet does not pass: there
      * is nothing to record a sample against.

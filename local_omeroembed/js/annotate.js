@@ -1352,7 +1352,13 @@
         // pan/zoom interactions) while a circle is actively being drawn -
         // it's a no-op otherwise, so normal panning is unaffected. Capture
         // phase - see that function's own docblock for why.
-        viewportEl.addEventListener('click', onViewportClick);
+        // Finger taps as well as mouse clicks - see js/tap.js for why a
+        // plain click listener is not enough on a touch screen.
+        if (window.localOmeroembedOnTap) {
+            window.localOmeroembedOnTap(viewportEl, onViewportClick);
+        } else {
+            viewportEl.addEventListener('click', onViewportClick);
+        }
         viewportEl.addEventListener('pointerdown', onViewportPointerDown, true);
 
         // Live rubber-band preview while a polygon is being placed - a

@@ -159,10 +159,17 @@ $plugin->component = 'qtype_omerohotspot';
 // the question's connection, image and dataset ids are cleaned before
 // they are stored, so an
 // edited backup file cannot make a restore fail part-way.
-$plugin->version   = 2026120401;
+//
+// 2026120402 (1.2.3): amd/src/question.js imported core_form/changechecker
+// as a default export, which that module does not have, so every click on
+// the slide threw a script error after the answer position had been
+// written. The answer was still submitted with the page; the attempt page
+// was just never told it had unsaved changes. Found by the December 2026
+// cross-browser run; it happened in every browser.
+$plugin->version   = 2026120402;
 $plugin->requires  = 2024100100;
 $plugin->maturity  = MATURITY_STABLE;
-$plugin->release   = '1.2.2';
+$plugin->release   = '1.2.3';
 $plugin->supported = [405, 503]; // Inclusive range (4.5-5.3) - core requires exactly [min, max], not a discrete list.
 
 // Reuses local_omeroembed's proxy.php (the entire locked-down OMERO-

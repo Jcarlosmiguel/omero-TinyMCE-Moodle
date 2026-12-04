@@ -105,6 +105,25 @@ final class audit_hardening_test extends \advanced_testcase {
     }
 
     /**
+     * An address stored while the site had another address is rebuilt for
+     * the present one, with the same checks as any other.
+     */
+    public function test_stored_sourceurl_follows_the_site_address(): void {
+        global $CFG;
+        $base = $CFG->wwwroot . '/local/omeroembed/proxy.php';
+
+        $old = 'http://old.example.org/moodle/local/omeroembed/proxy.php';
+        $this->assertSame("$base/5/7?images=12", tracking_repository::stored_sourceurl("$old/5/7?images=12&x=1", 5));
+        $this->assertSame("$base/5/7?images=12", tracking_repository::stored_sourceurl("$base/5/7?images=12", 5));
+        // Still for its own course only, and still a viewer address.
+        $this->assertNull(tracking_repository::stored_sourceurl("$old/6/7?images=12", 5));
+        $inquery = 'https://example.org/?u=/local/omeroembed/proxy.php/5/7?images=12';
+        $this->assertNull(tracking_repository::stored_sourceurl($inquery, 5));
+        $this->assertNull(tracking_repository::stored_sourceurl('https://example.org/elsewhere', 5));
+        $this->assertNull(tracking_repository::stored_sourceurl('', 5));
+    }
+
+    /**
      * Samples must be finite, in range, for an embed set up in that
      * course, and not arrive faster than the tracker sends them.
      */
