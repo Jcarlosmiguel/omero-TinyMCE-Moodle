@@ -17,9 +17,9 @@
 namespace local_omeroembed;
 
 /**
- * Coverage for the course grants that let a connection be used in a course
- * its owner does not teach, and for the sealed backup tokens that are one
- * of the two ways a grant is made.
+ * Coverage for the records that say which courses a connection may be used
+ * in, for the sealed backup tokens that carry one to another course, and
+ * for the scan that recorded existing use when the rule was introduced.
  *
  * The property these tests protect is the one the November security fix
  * introduced and this feature must not weaken: a connection is never usable
@@ -58,11 +58,76 @@ final class subject_grants_test extends \advanced_testcase {
     }
 
     /**
-     * The starting point: usable where the owner teaches, nowhere else.
+     * The rule itself: owning a connection and teaching a course does not
+     * make the connection usable there. Only its owner can reach it until
+     * it is recorded as in use - the gap 1.9.0 closed was a student of one
+     * course reaching a connection used only in another.
      */
-    public function test_owner_role_is_still_the_baseline(): void {
+    public function test_unused_connection_is_reachable_by_its_owner_only(): void {
+        $student = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($student->id, $this->taught->id, 'student');
+        $subject = (string) $this->subjectid;
+
+        $this->assertNull(subject_repository::resolve_for_course($subject, $this->taught->id));
+        $this->assertNull(subject_repository::resolve_for_course($subject, $this->taught->id, $student->id));
+        $this->assertSame($this->subjectid, subject_repository::resolve_for_course($subject, $this->taught->id, $this->owner->id));
+        // Even its owner cannot reach it from a course they do not author in.
+        $this->assertNull(subject_repository::resolve_for_course($subject, $this->other->id, $this->owner->id));
+    }
+
+    /**
+     * The owner using a connection in their course is what makes it usable
+     * there - for everyone, and for good: it survives the owner leaving.
+     */
+    public function test_owner_use_is_recorded_and_outlives_their_role(): void {
+        global $DB;
+
+        $colleague = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($colleague->id, $this->taught->id, 'editingteacher');
+        $subject = (string) $this->subjectid;
+
+        // Not by a colleague, and not in a course the owner does not teach.
+        $this->assertFalse(subject_repository::record_owner_use($this->subjectid, $colleague->id, $this->taught->id));
+        $this->assertFalse(subject_repository::record_owner_use($this->subjectid, $this->owner->id, $this->other->id));
+        $this->assertFalse(subject_repository::record_owner_use($this->subjectid, $this->owner->id, SITEID));
+        $this->assertSame(0, $DB->count_records('local_omeroembed_subject_grants'));
+
+        $sink = $this->redirectMessages();
+        $this->assertTrue(subject_repository::record_owner_use($this->subjectid, $this->owner->id, $this->taught->id));
+        $this->assertTrue(subject_repository::record_owner_use($this->subjectid, $this->owner->id, $this->taught->id));
+        $this->assertSame(1, $DB->count_records('local_omeroembed_subject_grants'));
+        $this->assertCount(0, $sink->get_messages());
+        $this->assertSame($this->subjectid, subject_repository::resolve_for_course($subject, $this->taught->id));
+
+        // The owner's second connection, never used here, stays out of reach.
+        $second = subject_repository::create($this->owner->id, 'exam slides', 'omerouser', 'secret');
+        $this->assertNull(subject_repository::resolve_for_course((string) $second, $this->taught->id));
+
+        $manual = enrol_get_plugin('manual');
+        $instance = $DB->get_record('enrol', ['courseid' => $this->taught->id, 'enrol' => 'manual'], '*', MUST_EXIST);
+        $manual->unenrol_user($instance, $this->owner->id);
+        $this->assertFalse(has_capability(
+            subject_repository::OWNER_CAPABILITY,
+            \context_course::instance($this->taught->id),
+            $this->owner->id
+        ));
+        $this->assertSame($this->subjectid, subject_repository::resolve_for_course($subject, $this->taught->id));
+    }
+
+    /**
+     * Using a connection again in a course undoes the owner's own earlier
+     * removal of that course.
+     */
+    public function test_owner_use_undoes_their_own_removal(): void {
+        global $DB;
+
+        subject_repository::record_owner_use($this->subjectid, $this->owner->id, $this->taught->id);
+        $grant = $DB->get_record('local_omeroembed_subject_grants', ['subjectid' => $this->subjectid]);
+        subject_repository::set_grant_revoked($grant->id, $this->owner->id, true);
+        $this->assertNull(subject_repository::resolve_for_course((string) $this->subjectid, $this->taught->id));
+
+        subject_repository::record_owner_use($this->subjectid, $this->owner->id, $this->taught->id);
         $this->assertSame($this->subjectid, subject_repository::resolve_for_course((string) $this->subjectid, $this->taught->id));
-        $this->assertNull(subject_repository::resolve_for_course((string) $this->subjectid, $this->other->id));
     }
 
     /**
@@ -113,19 +178,22 @@ final class subject_grants_test extends \advanced_testcase {
     }
 
     /**
-     * No row is written where none is needed, or where it would be
-     * meaningless.
+     * A shared question shown in its owner's own course records the use
+     * like anywhere else, but says nothing to the owner about it; nothing
+     * is written for the site course or a connection that does not exist.
      */
-    public function test_no_grant_where_owner_teaches_or_for_site_course(): void {
+    public function test_grant_in_own_course_is_silent_and_bad_targets_are_ignored(): void {
         global $DB;
 
-        $this->assertFalse(subject_repository::grant_for_course(
+        $sink = $this->redirectMessages();
+        $this->assertTrue(subject_repository::grant_for_course(
             $this->subjectid,
             $this->taught->id,
             subject_repository::ORIGIN_QUESTION,
             null,
             $this->owner->id
         ));
+        $this->assertCount(0, $sink->get_messages());
         $this->assertFalse(subject_repository::grant_for_course(
             $this->subjectid,
             SITEID,
@@ -140,7 +208,7 @@ final class subject_grants_test extends \advanced_testcase {
             null,
             $this->owner->id
         ));
-        $this->assertSame(0, $DB->count_records('local_omeroembed_subject_grants'));
+        $this->assertSame(1, $DB->count_records('local_omeroembed_subject_grants'));
     }
 
     /**
@@ -149,6 +217,9 @@ final class subject_grants_test extends \advanced_testcase {
      */
     public function test_token_round_trip(): void {
         $this->assertNull(subject_repository::issue_token($this->subjectid, $this->other->id));
+        // Not for a course its owner teaches but has not used it in, either.
+        $this->assertNull(subject_repository::issue_token($this->subjectid, $this->taught->id));
+        subject_repository::record_owner_use($this->subjectid, $this->owner->id, $this->taught->id);
 
         $token = subject_repository::issue_token($this->subjectid, $this->taught->id);
         $this->assertNotNull($token);
@@ -162,6 +233,7 @@ final class subject_grants_test extends \advanced_testcase {
      * Anything that is not a token this site sealed is rejected.
      */
     public function test_forged_or_stale_tokens_are_rejected(): void {
+        subject_repository::record_owner_use($this->subjectid, $this->owner->id, $this->taught->id);
         $token = subject_repository::issue_token($this->subjectid, $this->taught->id);
 
         $this->assertNull(subject_repository::verify_token(null));
@@ -181,13 +253,15 @@ final class subject_grants_test extends \advanced_testcase {
     }
 
     /**
-     * What a backup of a course carries: connections of people who teach
-     * it, and connections it already holds a grant for - not anyone else's.
+     * What a backup of a course carries: the connections in use in it -
+     * not everything its teachers own, and not anyone else's.
      */
     public function test_usable_in_course(): void {
         $outsider = $this->getDataGenerator()->create_user();
         $outsidersubject = subject_repository::create($outsider->id, 'private', 'omerouser2', 'secret');
 
+        $this->assertSame([], subject_repository::get_usable_in_course($this->taught->id));
+        subject_repository::record_owner_use($this->subjectid, $this->owner->id, $this->taught->id);
         $this->assertSame([$this->subjectid], subject_repository::get_usable_in_course($this->taught->id));
         $this->assertSame([], subject_repository::get_usable_in_course($this->other->id));
 
@@ -227,5 +301,50 @@ final class subject_grants_test extends \advanced_testcase {
         subject_repository::delete_all_for_users([$this->owner->id]);
         $this->assertSame(0, $DB->count_records('local_omeroembed_subject_grants'));
         $this->assertSame(0, $DB->count_records('local_omeroembed_subjects'));
+    }
+
+    /**
+     * The upgrade scan records the use that already exists in content, and
+     * only where the rule it replaces allowed it - it must never make a
+     * connection usable somewhere it was not the day before.
+     */
+    public function test_existing_use_scan(): void {
+        global $DB;
+
+        $generator = $this->getDataGenerator();
+        $embed = fn($courseid, $subject) => '<iframe src="/local/omeroembed/proxy.php/' . $courseid . '/' . $subject .
+            '?images=1&amp;hidezoom=1"></iframe>';
+        $second = subject_repository::create($this->owner->id, 'unused', 'omerouser', 'secret');
+
+        // In use where the owner teaches; referenced from a course they do not teach; legacy plain-name segment.
+        foreach ([$this->taught->id, $this->other->id] as $courseid) {
+            $generator->create_module('page', ['course' => $courseid, 'content' => $embed($courseid, $this->subjectid)]);
+        }
+        $generator->create_module('label', [
+            'course' => $this->taught->id,
+            'intro' => $embed($this->taught->id, 'histology'),
+        ]);
+
+        $dry = (new existing_use_scanner())->run(true);
+        $this->assertSame(0, $DB->count_records('local_omeroembed_subject_grants'));
+        $this->assertSame(1, $dry['recorded']);
+
+        $report = (new existing_use_scanner())->run();
+        $this->assertSame(1, $report['recorded']);
+        $this->assertSame(1, $report['already']);
+        $this->assertCount(1, $report['skipped']);
+        $this->assertSame($this->subjectid, subject_repository::resolve_for_course((string) $this->subjectid, $this->taught->id));
+        $this->assertSame($this->subjectid, subject_repository::resolve_for_course('histology', $this->taught->id));
+        $this->assertNull(subject_repository::resolve_for_course((string) $this->subjectid, $this->other->id));
+        $this->assertNull(subject_repository::resolve_for_course((string) $second, $this->taught->id));
+        $this->assertSame(
+            subject_repository::ORIGIN_UPGRADE,
+            $DB->get_field('local_omeroembed_subject_grants', 'origin', ['subjectid' => $this->subjectid])
+        );
+
+        // Running it again changes nothing.
+        $again = (new existing_use_scanner())->run();
+        $this->assertSame(0, $again['recorded']);
+        $this->assertSame(1, $DB->count_records('local_omeroembed_subject_grants'));
     }
 }

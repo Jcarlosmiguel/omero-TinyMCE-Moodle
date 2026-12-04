@@ -213,12 +213,13 @@ class qtype_omerohotspot_edit_form extends question_edit_form {
     public function validation($data, $files) {
         $errors = parent::validation($data, $files);
 
-        if (empty($data['subjectid'])) {
-            $errors['subjectid'] = get_string('required');
-        } else if (!\local_omeroembed\subject_repository::get_by_id_for_user(
+        $ownsubject = !empty($data['subjectid']) && \local_omeroembed\subject_repository::get_by_id_for_user(
             (int) $data['subjectid'],
             $this->qtypeobj_userid()
-        )) {
+        );
+        if (empty($data['subjectid'])) {
+            $errors['subjectid'] = get_string('required');
+        } else if (!$ownsubject) {
             // Nice inline error for the normal case; save_question_options()
             // repeats this same check as the real boundary, since this form
             // isn't the only way to reach it (import, generators, web

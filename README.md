@@ -266,7 +266,7 @@ duplicated/re-used slide a different display name beyond OMERO's own,
 and a connection does not follow content to a different Moodle site or
 out of a backup made before `local_omeroembed` 1.8.0 (within one site,
 restored, copied, imported and question-bank-shared content keeps
-working - see ADMIN.md's "When content moves to another course").
+working - see ADMIN.md's "Where a connection can be used").
 
 ## License
 

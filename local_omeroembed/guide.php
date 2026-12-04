@@ -194,6 +194,17 @@ echo html_writer::div(
     ['style' => 'max-width:700px;']
 );
 
+// How to split slides across connections, and what makes a connection
+// usable in a course - see subject_repository::resolve_for_course() for the
+// rule this explains to the people who have to live with it. Explicit id
+// so mysubjects.php and the admin guide can link straight here.
+echo html_writer::tag('h3', get_string('guideconnectionsheading', 'local_omeroembed'), ['id' => 'organising-your-connections']);
+echo html_writer::div(
+    format_text(get_string('guideconnectionsbody', 'local_omeroembed'), FORMAT_HTML),
+    '',
+    ['style' => 'max-width:700px;']
+);
+
 echo html_writer::tag('h3', get_string('guidehotspotheading', 'local_omeroembed'));
 echo html_writer::div(
     format_text(get_string('guidehotspotbody', 'local_omeroembed'), FORMAT_HTML),

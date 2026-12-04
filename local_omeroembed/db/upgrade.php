@@ -362,5 +362,17 @@ function xmldb_local_omeroembed_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026120300, 'local', 'omeroembed');
     }
 
+    if ($oldversion < 2026120400) {
+        // From this version a connection is only usable in a course it is
+        // recorded as in use in. Record where each one already is, so
+        // nothing that works today stops working - see
+        // classes/existing_use_scanner.php. The result is kept so an
+        // administrator can read it after the upgrade (ADMIN.md says where).
+        $report = (new \local_omeroembed\existing_use_scanner())->run();
+        set_config('existinguse_report', json_encode($report + ['time' => time()]), 'local_omeroembed');
+
+        upgrade_plugin_savepoint(true, 2026120400, 'local', 'omeroembed');
+    }
+
     return true;
 }

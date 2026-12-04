@@ -183,6 +183,66 @@ class subject_repository {
     /** @var string Grant created because a hotspot question with an owner-set subject is used in the course. */
     const ORIGIN_QUESTION = 'question';
 
+    /** @var string The owner picked the entry in the authoring tool, or saved a question with it, in the course. */
+    const ORIGIN_AUTHOR = 'author';
+
+    /** @var string Found in existing course content when the "in use" rule was introduced - see existing_use_scanner. */
+    const ORIGIN_UPGRADE = 'upgrade';
+
+    /**
+     * Records that an entry's own owner is using it in a course - the
+     * ordinary way a connection becomes usable there. Only ever called
+     * from a deliberate, sesskey-protected authoring action (author.php's
+     * "Load slide", saving a hotspot question), never from a plain GET: a
+     * recorded use is what lets students of that course view slides
+     * through the connection, so it must not be something a crafted link
+     * can make an owner do.
+     *
+     * Also undoes the owner's own earlier "Remove" for that course - using
+     * the entry there again is as explicit as "Allow again".
+     *
+     * @param int $subjectid
+     * @param int $userid Must be the entry's owner, and able to author in the course.
+     * @param int $courseid
+     * @return bool True if the entry is now recorded as in use there.
+     */
+    public static function record_owner_use(int $subjectid, int $userid, int $courseid): bool {
+        global $DB;
+
+        if ($courseid <= 0 || $courseid == SITEID || !$DB->record_exists('course', ['id' => $courseid])) {
+            return false;
+        }
+        if (!$DB->record_exists('local_omeroembed_subjects', ['id' => $subjectid, 'userid' => $userid])) {
+            return false;
+        }
+        if (!has_capability(self::OWNER_CAPABILITY, \context_course::instance($courseid), $userid)) {
+            return false;
+        }
+
+        $existing = $DB->get_record('local_omeroembed_subject_grants', ['subjectid' => $subjectid, 'courseid' => $courseid]);
+        if ($existing) {
+            if ($existing->revoked) {
+                $DB->set_field('local_omeroembed_subject_grants', 'revoked', 0, ['id' => $existing->id]);
+            }
+            return true;
+        }
+        try {
+            $DB->insert_record('local_omeroembed_subject_grants', (object) [
+                'subjectid' => $subjectid,
+                'courseid' => $courseid,
+                'origin' => self::ORIGIN_AUTHOR,
+                'sourcecourseid' => null,
+                'grantedby' => $userid,
+                'revoked' => 0,
+                'timecreated' => time(),
+            ]);
+        } catch (\dml_exception $e) {
+            // Raced on the unique (subjectid, courseid) index - already recorded.
+            return true;
+        }
+        return true;
+    }
+
     /**
      * Whether $subjectid may be used in $courseid through a grant rather
      * than through its owner's own role there - see resolve_for_course().
@@ -205,9 +265,8 @@ class subject_repository {
      *
      * Callers must only reach this with evidence a user cannot forge - a
      * token verify_token() accepted, or a question options row flagged
-     * subjectverified. It does nothing when the owner already holds
-     * OWNER_CAPABILITY in the course (no grant is needed), or when a row
-     * already exists for this pair, revoked or not: an owner's "Remove"
+     * subjectverified. It does nothing when a row already exists for this
+     * pair, revoked or not: an owner's "Remove"
      * on mysubjects.php has to stick, and a question-origin grant would
      * otherwise be recreated the next time the question is displayed.
      *
@@ -237,9 +296,6 @@ class subject_repository {
         if ($DB->record_exists('local_omeroembed_subject_grants', ['subjectid' => $subjectid, 'courseid' => $courseid])) {
             return false;
         }
-        if (has_capability(self::OWNER_CAPABILITY, \context_course::instance($courseid), (int) $subject->userid)) {
-            return false;
-        }
 
         try {
             $DB->insert_record('local_omeroembed_subject_grants', (object) [
@@ -257,7 +313,11 @@ class subject_repository {
             return false;
         }
 
-        self::notify_owner($subject, $courseid, $origin, $sourcecourseid, $grantedby);
+        // Worth telling the owner about only when it is not their own
+        // course - there, this is just their own content being used.
+        if (!has_capability(self::OWNER_CAPABILITY, \context_course::instance($courseid), (int) $subject->userid)) {
+            self::notify_owner($subject, $courseid, $origin, $sourcecourseid, $grantedby);
+        }
         return true;
     }
 
@@ -392,10 +452,8 @@ class subject_repository {
     }
 
     /**
-     * The subjects a backup of $courseid may carry authorisation for:
-     * everything resolve_for_course() would accept there - entries owned by
-     * someone holding OWNER_CAPABILITY in the course, plus entries already
-     * granted to it (so a copy of a copy keeps working).
+     * The entries a backup of $courseid may carry authorisation for:
+     * exactly the ones in use there.
      *
      * @param int $courseid
      * @return int[] local_omeroembed_subjects.id values.
@@ -407,15 +465,9 @@ class subject_repository {
             'local_omeroembed_subject_grants',
             'subjectid',
             'courseid = :courseid AND revoked = 0',
-            ['courseid' => $courseid]
+            ['courseid' => $courseid],
         );
-
-        $context = \context_course::instance($courseid);
-        foreach ($DB->get_records('local_omeroembed_subjects', null, 'id ASC', 'id, userid') as $subject) {
-            if (has_capability(self::OWNER_CAPABILITY, $context, (int) $subject->userid)) {
-                $ids[] = (int) $subject->id;
-            }
-        }
+        sort($ids);
         return array_values(array_unique(array_map('intval', $ids)));
     }
 
@@ -533,11 +585,26 @@ class subject_repository {
      * re-resolving the name a second time and possibly landing on a
      * different one.
      *
+     * SUPERSEDED IN 1.9.0 - the binding above ("its owner teaches this
+     * course") turned out to be too wide: it made every entry a teacher
+     * owns reachable from every course they teach, used there or not.
+     * Confirmed live: a student of one course changed the id in an embed's
+     * URL to the same teacher's other entry, used only in a different
+     * course, and was accepted. An entry is now usable in a course only
+     * where it is recorded as in use there (local_omeroembed_subject_grants
+     * - see record_owner_use() and grant_for_course() for everything that
+     * writes a row), and it stays usable there after its owner leaves the
+     * course, which the old rule also got wrong for archived courses.
+     * Existing content was recorded by existing_use_scanner at upgrade.
+     *
      * @param string $subject Raw {subject} path segment.
      * @param int $courseid The course the request is scoped to.
+     * @param int $requesterid The user making the request, when there is one: lets an owner reach their own entry
+     *        from a course they can author in before it is recorded as in use there. 0 (the default) for anything
+     *        acting for other people - the heatmap capture task, issuing a backup token.
      * @return int|null The local_omeroembed_subjects.id to authenticate as, or null.
      */
-    public static function resolve_for_course(string $subject, int $courseid): ?int {
+    public static function resolve_for_course(string $subject, int $courseid, int $requesterid = 0): ?int {
         global $DB;
 
         if ($subject === '') {
@@ -546,16 +613,27 @@ class subject_repository {
         $conditions = ctype_digit($subject) ? ['id' => (int) $subject] : ['name' => $subject];
         $candidates = $DB->get_records('local_omeroembed_subjects', $conditions, 'id ASC', 'id, userid');
 
-        $context = \context_course::instance($courseid);
+        // An entry in use in this course wins over one that merely could be.
         foreach ($candidates as $candidate) {
-            if (has_capability(self::OWNER_CAPABILITY, $context, (int) $candidate->userid)) {
-                return (int) $candidate->id;
-            }
-            // The owner does not teach here, but the entry was carried in
-            // by a course restore or a shared question - see
-            // grant_for_course() for the only two ways a grant is made.
             if (self::has_active_grant((int) $candidate->id, $courseid)) {
                 return (int) $candidate->id;
+            }
+        }
+        // Not in use here yet: only its own owner may reach it, and only
+        // from a course they can author in - what lets the authoring tool
+        // and a question's edit form preview a slide before anything has
+        // been recorded. Read-only for everyone else's purposes: this
+        // records nothing, so tricking an owner into requesting such a URL
+        // gives nobody else anything.
+        if ($requesterid > 0) {
+            $context = \context_course::instance($courseid);
+            foreach ($candidates as $candidate) {
+                if (
+                    (int) $candidate->userid === $requesterid &&
+                    has_capability(self::OWNER_CAPABILITY, $context, $requesterid)
+                ) {
+                    return (int) $candidate->id;
+                }
             }
         }
         return null;

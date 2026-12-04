@@ -102,6 +102,19 @@ class qtype_omerohotspotmulti extends question_type {
         // question shared through a question bank authorise the
         // connection for the course it is used in (see renderer.php).
         $record->subjectverified = 1;
+        // Saving a question with your own connection, from a question bank
+        // that belongs to a course, records the connection as in use in
+        // that course - see subject_repository::record_owner_use(). A bank
+        // above course level has no course to record; there the
+        // connection is recorded when the question is used (renderer.php).
+        $coursecontext = !empty($question->context) ? $question->context->get_course_context(false) : null;
+        if ($coursecontext) {
+            \local_omeroembed\subject_repository::record_owner_use(
+                (int) $question->subjectid,
+                (int) $USER->id,
+                (int) $coursecontext->instanceid
+            );
+        }
         $record->imageid = $question->imageid ?? '';
         $record->datasetid = $question->datasetid ?? '';
         $record->geometry = json_encode($cleanregions);

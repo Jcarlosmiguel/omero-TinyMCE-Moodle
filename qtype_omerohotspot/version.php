@@ -147,10 +147,18 @@ $plugin->component = 'qtype_omerohotspot';
 // connection for the course it is shown in. Existing questions are
 // marked verified on upgrade only where the connection's owner created
 // or last edited them.
-$plugin->version   = 2026120300;
+//
+// 2026120400 (1.2.1): part of local_omeroembed's 2026120400 security fix
+// (a connection is now usable only in courses it is recorded as in use
+// in - see that plugin's own entry). Saving a question with your own
+// connection, in a question bank that belongs to a course, now records
+// the connection as in use in that course; a verified question shown in
+// any course records it there, where before that only happened in
+// courses its owner did not teach.
+$plugin->version   = 2026120400;
 $plugin->requires  = 2024100100;
 $plugin->maturity  = MATURITY_STABLE;
-$plugin->release   = '1.2.0';
+$plugin->release   = '1.2.1';
 $plugin->supported = [405, 503]; // Inclusive range (4.5-5.3) - core requires exactly [min, max], not a discrete list.
 
 // Reuses local_omeroembed's proxy.php (the entire locked-down OMERO-
@@ -160,8 +168,8 @@ $plugin->supported = [405, 503]; // Inclusive range (4.5-5.3) - core requires ex
 // carrying the matching proxy.php access-control and write-up
 // sanitisation fixes (2026112500, release 1.7.1) - all in files this
 // qtype's own rendering path depends on directly.
-// Raised to 2026120300 (release 1.8.0) for the course grants this
-// plugin's own subjectverified flag feeds.
+// Raised to 2026120400 (release 1.9.0): the course records this plugin
+// writes to, and relies on, when a question is saved or shown.
 $plugin->dependencies = [
-    'local_omeroembed' => 2026120300,
+    'local_omeroembed' => 2026120400,
 ];

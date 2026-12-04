@@ -571,10 +571,34 @@ defined('MOODLE_INTERNAL') || die();
 // Backups made before this version carry no token (restore behaves as
 // before, apart from the re-pointing), and nothing transfers between
 // sites - another site cannot open this site's tokens.
-$plugin->version   = 2026120300;
+//
+// 2026120400 (1.9.0): security fix, found while reviewing the 1.8.0 work.
+// The binding introduced in 2026112500 ("a connection is usable in a
+// course its owner teaches") was too wide: it made every connection a
+// teacher owns reachable from every course they teach, used there or not.
+// Confirmed live - a student of one course changed the id in an embed's
+// URL to the same teacher's other connection, used only in a different
+// course, and proxy.php accepted it. A connection is now usable in a
+// course only where it is recorded as in use there
+// (local_omeroembed_subject_grants, which 1.8.0 added for restored and
+// shared content). A record is made when the owner presses "Load slide"
+// with it in author.php (tied to that form's sesskey - a plain link
+// records nothing), when they save a hotspot question with it, and as
+// before by a restore token or a verified shared question. Its owner can
+// still preview it anywhere they can author, without a record. A recorded
+// connection keeps working after its owner leaves the course - the old
+// rule broke archived courses on a staff change.
+// Existing content: the upgrade step runs classes/existing_use_scanner.php
+// once, which finds every embed URL in every text column on the site and
+// every hotspot question, and records the uses the old rule allowed. The
+// report is kept in the existinguse_report config value;
+// cli/record_existing_use.php re-runs it, with --dry-run.
+// A backup now carries tokens only for connections in use in the course,
+// not for everything its teachers own.
+$plugin->version   = 2026120400;
 $plugin->requires  = 2024100100;         // Requires this Moodle version (4.5+).
 $plugin->component = 'local_omeroembed'; // Full name of the plugin (used for diagnostics).
-$plugin->release   = '1.8.0';
+$plugin->release   = '1.9.0';
 $plugin->maturity  = MATURITY_STABLE;
 // Supported must be a strict [min, max] pair (core validates count()==2
 // in lib/classes/plugininfo/base.php - anything else throws a

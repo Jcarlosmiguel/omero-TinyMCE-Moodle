@@ -68,6 +68,16 @@ require_capability('moodle/course:manageactivities', $context);
 // the session after it was closed" debug warning on every load.
 
 $subject = optional_param('subject', '', PARAM_ALPHANUMEXT);
+// Pressing "Load slide" with one of your own connections is what records
+// it as in use in this course (see subject_repository::record_owner_use())
+// - the point from which students here can view slides through it. Tied to
+// the setup form's own sesskey, so only a real submission of that form
+// counts: a link that merely opens this page with a subject in it (the
+// editor re-opening an existing embed does exactly that) records nothing.
+$setupsesskey = optional_param('sesskey', '', PARAM_RAW);
+if ($subject !== '' && ctype_digit($subject) && $setupsesskey !== '' && confirm_sesskey($setupsesskey)) {
+    subject_repository::record_owner_use((int) $subject, (int) $USER->id, (int) $courseid);
+}
 $images = optional_param('images', '', PARAM_SEQUENCE);
 $dataset = optional_param('dataset', '', PARAM_INT);
 // A blank "Dataset ID (optional)" field submits as dataset= (empty string), which
@@ -482,6 +492,7 @@ echo html_writer::link($guideurl, get_string('guidelink', 'local_omeroembed'), [
 // generated embed's own dimensions, unrelated to anything above it).
 echo html_writer::start_tag('form', ['method' => 'get', 'action' => $pageurl->out(false), 'id' => 'omero-setup-form']);
 echo html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'courseid', 'value' => $courseid]);
+echo html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'sesskey', 'value' => sesskey()]);
 if ($embedded) {
     // A GET form submission is built entirely from its own <input> fields -
     // the action URL's own querystring (where $pageurl already carries

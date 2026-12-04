@@ -144,6 +144,17 @@ whole page, so their place in your text is never lost.
   usually a temporary hiccup that resolves itself on a retry - if it
   persists, let whoever manages the plugin's settings know.
 
+## Organising your OMERO connections
+
+A connection is the OMERO account your slides are shown through. Students never see its username or password, but they can see whatever that account can see in OMERO - so how you organise your connections decides who can see which slides.
+
+- **One connection per course or year group.** For example "Oral biology BDS1" and "Oral biology BDS2", each an OMERO account that can only see that year's slides. A connection only works in the courses where it is in use, so BDS1 students cannot reach BDS2 slides.
+- **A connection starts working in a course when you use it there** - by pressing "Load slide" with it in this tool, or by saving a hotspot question with it. Until then only you can preview it, even in a course you teach.
+- **Keep exam or unreleased slides behind their own connection,** and only use it in the course that needs it.
+- **Old courses keep working.** Students who go back to a previous year's course still see its slides, even after you have stopped teaching it. Do not delete a connection, or change what its OMERO account can see, while an old course still relies on it.
+- **Copying a course.** When a course is backed up and restored, copied or imported, or one of your hotspot questions is used from a shared question bank, your connection goes with the content so it keeps working in the new course. You get a notification when that happens in a course you do not teach.
+- **You stay in control.** "Manage your OMERO connections" lists every course that can use each of your connections. Remove a course there and its slides stop loading for students.
+
 ## Hotspot questions
 
 A hotspot question asks a student to click directly on the slide to

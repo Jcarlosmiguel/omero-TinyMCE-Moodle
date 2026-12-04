@@ -50,42 +50,89 @@ already lets them edit that course. There is no site-wide subject-account
 list for an administrator to maintain, and nothing here needs updating
 when a teacher rotates a password or adds a new one themselves.
 
-If a teacher reports a subject they need isn't available, or an
-"unknown subject" error, the fix is for them (or another teacher in that
-course) to add it themselves via `mysubjects.php` - not something an
-admin needs to do on their behalf.
+If a teacher reports a subject they need isn't available, the fix is for
+them (or another teacher in that course) to add it themselves via
+`mysubjects.php` - not something an admin needs to do on their behalf. A
+"connection no longer exists" message on an embed whose connection does
+exist means it is not in use in that course - see the next section.
 
-### When content moves to another course
+### Where a connection can be used
 
-A connection can be used in a course when its owner teaches there. It can
-also be used in a course its owner does **not** teach, in two situations,
-both automatic:
+A connection is usable in a course only where it is recorded as **in use**
+there. Owning a connection and teaching a course is not enough: a teacher
+with separate connections for two year groups can rely on students of one
+course not reaching the other's slides. (Before `local_omeroembed` 1.9.0
+any connection could be reached from any course its owner taught, by
+changing the id in an embed's address.)
 
-- **A course is backed up and restored, copied, or imported into another
-  course.** Every backup carries a sealed authorisation for each
-  connection usable in the course at that moment, whoever makes the
-  backup. On restore, the embeds are re-pointed at the new course and the
-  connections they actually use are authorised for it. The authorisation
-  is sealed with this site's own encryption key: it contains no OMERO
-  credentials, cannot be produced by editing a backup file, and means
-  nothing on another site.
-- **A hotspot question is used from a shared question bank.** A question
-  whose connection was chosen by that connection's own owner authorises
-  it for any course on this site where the question is used.
+A connection becomes in use in a course when:
 
-The owner always knows: they get a Moodle notification the first time one
-of their connections is authorised for a course they do not teach, and
-`mysubjects.php` lists every such course ("Courses using your
-connections") with a **Remove** button. A removed course stays removed -
-a later restore or view of the question does not bring it back - until
-the owner chooses **Allow again**.
+- **its owner uses it there** - pressing "Load slide" with it in the
+  authoring tool, or saving a hotspot question with it in that course's
+  question bank. Until then only the owner can preview it;
+- **content using it is restored, copied or imported there.** Every course
+  backup carries a sealed authorisation for each connection in use in the
+  course, whoever makes the backup. On restore the embeds are re-pointed at
+  the new course and the connections they actually use are recorded for it.
+  The authorisation is sealed with this site's own encryption key: it
+  contains no OMERO credentials, cannot be produced by editing a backup
+  file, and means nothing on another site;
+- **a hotspot question using it is shown there**, where the connection was
+  chosen for that question by the connection's own owner - which is how a
+  question from a shared question bank works in someone else's course.
 
-Worth knowing when deciding who gets backup permission in a course:
-anyone who can back up a course can carry the connections used in it to
-another course they can restore into. That was a deliberate choice, so a
-colleague can reuse a course without asking each connection's owner to
-re-author it; the notification and the Remove button are the owner's
-control over it.
+Once recorded, a connection keeps working in that course even if its owner
+later leaves the course or the university, so archived courses that
+students return to in later years are not affected by staff changes. It
+stops when the owner removes the course or deletes the connection.
+
+The owner always knows: `mysubjects.php` lists every course that can use
+each of their connections ("Courses that can use your connections") with a
+**Remove** button, and they get a Moodle notification the first time a
+connection is recorded for a course they do not teach. A removed course
+stays removed - a later restore or view of the question does not bring it
+back - until the owner chooses **Allow again** or uses the connection
+there again themselves.
+
+Worth knowing when deciding who gets backup permission in a course: anyone
+who can back up a course can carry the connections in use in it to another
+course they can restore into. That was a deliberate choice, so a colleague
+can reuse a course without asking each connection's owner to re-author it;
+the notification and the Remove button are the owner's control over it.
+
+Teachers have their own explanation of all this, with advice on how to
+split slides across connections, in the built-in guide ("Organising your
+OMERO connections") and in [USAGE.md](USAGE.md).
+
+### Upgrading to 1.9.0: existing content
+
+Content created before 1.9.0 has no "in use" record, so the upgrade makes
+them: it searches every text field on the site for embed addresses, and
+every hotspot question, and records each connection for the course that
+uses it. It only records what was already working - a connection whose
+owner teaches that course - so the upgrade cannot make a connection usable
+anywhere it was not the day before.
+
+What it found is kept, and can be read with:
+
+    php admin/cli/cfg.php --component=local_omeroembed --name=existinguse_report
+
+`skipped` lists embeds it found but did not record, each with the reason.
+These were not loading before the upgrade either (their connection was
+deleted, or its owner does not teach that course).
+
+To see what the scan would do before upgrading a production site, install
+the new code on a copy and run it as a dry run; the same script re-records
+later if content has been added by a route that records nothing, such as
+embed HTML pasted in by hand:
+
+    php local/omeroembed/cli/record_existing_use.php --dry-run
+    php local/omeroembed/cli/record_existing_use.php
+
+The scan cannot see embeds stored in an encoded form - the classic HTML
+block keeps its text base64-encoded, for example. An embed there stops
+loading for students until its owner opens the authoring tool in that
+course and presses "Load slide" with the same connection once.
 
 ## Restricting who sees the "OMERO embed" button in TinyMCE
 
@@ -306,14 +353,13 @@ another question, deleting one, dragging a slot, or repaginating).
 
 ### Connections do not follow content to another site, or out of an old backup
 
-Content that moves to a course its connection's owner does not teach
-keeps working - see "When content moves to another course" above. Two
-cases are outside that:
+Content that moves to another course on this site keeps working - see
+"Where a connection can be used" above. Two cases are outside that:
 
 - **A backup made before `local_omeroembed` 1.8.0** carries no
   authorisation. Restoring one behaves as it did before: the embed is
-  re-pointed at the new course, but its slide only loads if the
-  connection's owner teaches there. Make a fresh backup of the original
+  re-pointed at the new course, but its slide does not load until the
+  connection is in use there. Make a fresh backup of the original
   course, or have a teacher of the new course re-save the embed with one
   of their own connections.
 - **Restoring on a different Moodle site.** Connections (and their OMERO
@@ -322,9 +368,8 @@ cases are outside that:
   with a connection of their own.
 
 A hotspot question restored without a valid authorisation behaves the
-same way: it still grades correctly, and its slide loads once the
-connection's owner teaches the course or a teacher re-saves the question
-with their own connection.
+same way: it still grades correctly, and its slide loads once a teacher
+of that course re-saves the question with their own connection.
 
 ## Troubleshooting
 

@@ -176,8 +176,8 @@ if ($authoring) {
 // in any course could swap in another teacher's id and browse whatever
 // that teacher's OMERO account can see via /api/ and /webgateway/ - see
 // subject_repository::resolve_for_course()'s own docblock for the full gap
-// and for why "the entry's owner can author embeds in this course" is the
-// binding checked, rather than anything per-embed. Every mode below
+// and for the binding checked: the entry is recorded as in use in this
+// course (or the viewer is its own owner, authoring here). Every mode below
 // (student embed, authoring preview, heatmap, both qtypes' edit form and
 // attempt) goes through this same check - each one's own subject was
 // picked by a teacher of this course in the first place. Thrown as
@@ -185,7 +185,7 @@ if ($authoring) {
 // which ones exist. $subjectid (not $subject) is what actually gets
 // authenticated as below; $subject itself stays the path segment every
 // rewritten proxy URL ($proxybase) is built from, so URLs are unchanged.
-$subjectid = \local_omeroembed\subject_repository::resolve_for_course($subject, $courseid);
+$subjectid = \local_omeroembed\subject_repository::resolve_for_course($subject, $courseid, (int) $USER->id);
 if ($subjectid === null) {
     throw new \moodle_exception('unknownsubject', 'local_omeroembed', '', $subject);
 }
