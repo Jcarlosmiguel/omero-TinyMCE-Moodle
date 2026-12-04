@@ -65,6 +65,7 @@ $savetracking = optional_param('savetracking', false, PARAM_BOOL);
 // delete=1 alone can never trigger it by accident.
 $delete = optional_param('delete', false, PARAM_BOOL);
 $confirm = optional_param('confirm', 0, PARAM_INT);
+$restart = optional_param('restart', false, PARAM_BOOL);
 
 $course = get_course($courseid);
 $context = context_course::instance($courseid);
@@ -139,6 +140,29 @@ if ($savetracking && confirm_sesskey()) {
     redirect($pageurl, $message, null, \core\output\notification::NOTIFY_SUCCESS);
 }
 
+if ($restart && $confirm && confirm_sesskey()) {
+    // The Clear data and restart action - only offered while tracking is active
+    // (see the tracking panel below), and re-checked here for the same
+    // reason the delete branch re-checks: a shown-or-not button is not
+    // enforcement. If tracking has ended in the meantime there is nothing
+    // to restart - the teacher starts it again deliberately.
+    if (!tracking_repository::is_active($embedid)) {
+        redirect(
+            $pageurl,
+            get_string('cannotrestartnottracking', 'local_omeroembed'),
+            null,
+            \core\output\notification::NOTIFY_WARNING
+        );
+    }
+    $restarted = tracking_repository::clear_and_restart($courseid, $embedid);
+    redirect(
+        $pageurl,
+        get_string('datadeletedrestarted', 'local_omeroembed', (object) $restarted),
+        null,
+        \core\output\notification::NOTIFY_SUCCESS
+    );
+}
+
 if ($delete && $confirm && confirm_sesskey()) {
     // The delete link is only ever *shown* once tracking has ended (see
     // this page's own button-rendering section below) - re-checked here
@@ -175,6 +199,15 @@ if ($delete && $confirm && confirm_sesskey()) {
 // session-backed navigation/course-category caches while rendering, which a
 // premature write_close() here made illegal and produced a real, reported
 // "mutated the session after it was closed" debug warning on every load.
+
+if ($restart) {
+    echo $OUTPUT->header();
+    echo $OUTPUT->heading(get_string('heatmaptitle', 'local_omeroembed'));
+    $continueurl = new moodle_url($pageurl, ['restart' => 1, 'confirm' => 1, 'sesskey' => sesskey()]);
+    echo $OUTPUT->confirm(get_string('confirmclearandrestart', 'local_omeroembed'), $continueurl, $pageurl);
+    echo $OUTPUT->footer();
+    exit;
+}
 
 if ($delete) {
     echo $OUTPUT->header();
@@ -269,7 +302,16 @@ if ($currentlytracking) {
     );
     echo html_writer::empty_tag('input', [
         'type' => 'submit', 'value' => get_string('stoptracking', 'local_omeroembed'), 'class' => 'btn btn-outline-danger',
+        'title' => get_string('stoptracking_tip', 'local_omeroembed'),
     ]);
+    // One step for "give me a clean heatmap and keep recording" - without
+    // it that takes Stop, Delete, Start, and forgetting the last one
+    // leaves nothing being recorded (found the hard way in a live demo).
+    echo html_writer::link(
+        new moodle_url($pageurl, ['restart' => 1]),
+        get_string('clearandrestart', 'local_omeroembed'),
+        ['class' => 'btn btn-outline-secondary', 'title' => get_string('clearandrestart_tip', 'local_omeroembed')]
+    );
 } else {
     echo html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'enabled', 'value' => 1]);
     echo html_writer::tag('label', get_string('gatherminuteslabel', 'local_omeroembed') . ' ' .
@@ -285,6 +327,7 @@ if ($currentlytracking) {
         ]));
     echo html_writer::empty_tag('input', [
         'type' => 'submit', 'value' => get_string('starttracking', 'local_omeroembed'), 'class' => 'btn btn-primary',
+        'title' => get_string('starttracking_tip', 'local_omeroembed'),
     ]);
 }
 
@@ -369,7 +412,10 @@ if ($sessionended && $samplecount > 0) {
     // see this file's own two-step handling near the top for why that's
     // safe to leave as a link rather than a form.
     $deleteurl = new moodle_url($pageurl, ['delete' => 1]);
-    echo html_writer::link($deleteurl, get_string('deletedata', 'local_omeroembed'), ['class' => 'btn btn-outline-danger']);
+    echo html_writer::link($deleteurl, get_string('deletedata', 'local_omeroembed'), [
+        'class' => 'btn btn-outline-danger',
+        'title' => get_string('deletedata_tip', 'local_omeroembed'),
+    ]);
 } else {
     echo html_writer::tag('span', get_string('deletedata', 'local_omeroembed'), $deletedisabled);
 }

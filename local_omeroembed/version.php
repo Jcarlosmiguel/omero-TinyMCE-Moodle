@@ -595,10 +595,21 @@ defined('MOODLE_INTERNAL') || die();
 // cli/record_existing_use.php re-runs it, with --dry-run.
 // A backup now carries tokens only for connections in use in the course,
 // not for everything its teachers own.
-$plugin->version   = 2026120400;
+//
+// 2026120401 (1.9.1): heatmap.php gains "Clear data and restart", shown
+// while tracking is active - deletes the gathered samples and starts a
+// fresh gather window of the same length in one step. Investigated after
+// tracking "kept switching itself off" in a live demo: nothing does that
+// on its own (reproduced with a 120-sample run and the page reloading
+// throughout). The page only deletes once tracking is stopped, and
+// deleting deliberately leaves it off, so clearing for a fresh take was
+// Stop, Delete, Start - and without the last step every sample was
+// refused. Stop and Delete are unchanged, so an embed someone has
+// finished with still ends up switched off.
+$plugin->version   = 2026120401;
 $plugin->requires  = 2024100100;         // Requires this Moodle version (4.5+).
 $plugin->component = 'local_omeroembed'; // Full name of the plugin (used for diagnostics).
-$plugin->release   = '1.9.0';
+$plugin->release   = '1.9.1';
 $plugin->maturity  = MATURITY_STABLE;
 // Supported must be a strict [min, max] pair (core validates count()==2
 // in lib/classes/plugininfo/base.php - anything else throws a

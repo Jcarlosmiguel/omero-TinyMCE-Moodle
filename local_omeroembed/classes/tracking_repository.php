@@ -205,6 +205,29 @@ class tracking_repository {
     }
 
     /**
+     * Deletes all gathered samples for one embed placement and starts a
+     * fresh gather window of the same length - "start again" in one step,
+     * for a teacher who wants a clean heatmap for the next group without
+     * stopping, deleting and starting by hand. Deliberately a separate
+     * action from delete_samples(), which still turns tracking off: that
+     * one is for finishing with an embed, and must not leave it gathering.
+     * Only meaningful while tracking is active - the caller checks.
+     *
+     * @param int $courseid
+     * @param string $embedid
+     * @return array{deleted: int, gatherminutes: int}
+     */
+    public static function clear_and_restart(int $courseid, string $embedid): array {
+        global $DB;
+
+        $settings = self::get_settings($embedid);
+        $count = $DB->count_records('local_omeroembed_view_samples', ['embedid' => $embedid]);
+        $DB->delete_records('local_omeroembed_view_samples', ['embedid' => $embedid]);
+        self::set_settings($courseid, $embedid, true, $settings['gatherminutes'], '');
+        return ['deleted' => $count, 'gatherminutes' => $settings['gatherminutes']];
+    }
+
+    /**
      * All gathered samples for one embed placement, for export.php's CSV
      * download - deliberately uncapped, unlike get_samples() below (which
      * exists specifically to bound the heatmap *render*, not to be a
