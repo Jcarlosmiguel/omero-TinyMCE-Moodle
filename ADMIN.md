@@ -345,6 +345,12 @@ previously blank a stored annotation.
 (forum posts, profiles, submissions). It now reads only content a teacher
 wrote.
 
+**Hardened - the editor button's dialog (`tiny_omeroembed` 1.1.4).** The
+dialog accepted the finished embed from any frame on the editing page
+that shared the site's address. It now accepts it only from its own
+authoring frame. This could not be used on its own; it needed hostile
+script already running in another frame of the same page.
+
 **What this plugin trusts.** The OMERO server named in "OMERO base URL" is
 trusted: its viewer page and scripts run inside Moodle pages for signed-in
 users. Use `https`, and point it only at a server you control or trust as
@@ -430,6 +436,13 @@ Content that moves to another course on this site keeps working - see
   connection is in use there. Make a fresh backup of the original
   course, or have a teacher of the new course re-save the embed with one
   of their own connections.
+- **A backup made with `local_omeroembed` 1.8.0 to 1.9.1** carries an
+  older form of authorisation that 1.10.0 and later do not accept (it
+  could not be withdrawn by the connection's owner). It restores exactly
+  like the older backup above. If you kept course backups made with
+  those versions and expect to restore them, make fresh ones after
+  upgrading, or expect a teacher of the restored course to re-save the
+  embeds and questions.
 - **Restoring on a different Moodle site.** Connections (and their OMERO
   credentials) are never included in a backup, and another site cannot
   read this site's authorisations. A teacher there re-saves the content

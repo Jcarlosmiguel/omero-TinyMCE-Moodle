@@ -152,11 +152,19 @@ defined('MOODLE_INTERNAL') || die();
 // today, so defaulting to a short allowlist would have silently broken
 // that on upgrade. An upgrading site sees no change in behaviour
 // anywhere except the one confirmed problem spot.
-$plugin->version   = 2026113000;
+//
+// 2026120400 (1.1.4): hardening from the December 2026 audit. The modal's
+// message listener checked only the origin of a message, so any other
+// same-origin frame on the editing page could post one of the right type
+// and have its html put into the editor. It now also requires the sender
+// to be this modal's own authoring frame. Not exploitable on its own (it
+// needs a same-origin frame already running hostile script). No database
+// or settings change.
+$plugin->version   = 2026120400;
 $plugin->requires  = 2024100100;
 $plugin->component = 'tiny_omeroembed';
 $plugin->supported = [405, 503]; // Inclusive range (4.5-5.3) - core requires exactly [min, max], not a discrete list.
-$plugin->release   = '1.1.3';
+$plugin->release   = '1.1.4';
 $plugin->maturity  = MATURITY_STABLE;
 // Hard runtime dependency, not just thematic bundling - ui.js opens
 // local_omeroembed's own author.php by URL directly (see amd/src/ui.js),

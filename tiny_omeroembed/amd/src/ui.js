@@ -260,18 +260,23 @@ export const handleAction = async(editor) => {
         if (!event.data || !event.data.type) {
             return;
         }
+        // Only this modal's own authoring frame may speak to this
+        // listener. The origin check above still lets any other same-origin
+        // frame on the page (another embed, a file preview) post a message
+        // of the right type, and its html would go into the editor.
+        const iframeEl = modal.getRoot()[0].querySelector('iframe');
+        if (!iframeEl || !iframeEl.contentWindow || event.source !== iframeEl.contentWindow) {
+            return;
+        }
 
         if (event.data.type === READY_MESSAGE_TYPE) {
             // Only meaningful once the modal's iframe is actually listening -
             // see author.js's own handshake for why.
             if (existing && existing.writeupHtml) {
-                const iframeEl = modal.getRoot()[0].querySelector('iframe');
-                if (iframeEl && iframeEl.contentWindow) {
-                    iframeEl.contentWindow.postMessage(
-                        {type: WRITEUP_MESSAGE_TYPE, html: existing.writeupHtml},
-                        window.location.origin
-                    );
-                }
+                iframeEl.contentWindow.postMessage(
+                    {type: WRITEUP_MESSAGE_TYPE, html: existing.writeupHtml},
+                    window.location.origin
+                );
             }
             return;
         }
