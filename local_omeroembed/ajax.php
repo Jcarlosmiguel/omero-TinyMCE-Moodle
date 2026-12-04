@@ -69,6 +69,9 @@ $course = get_course($courseid);
 require_login($course);
 
 $context = context_course::instance($courseid);
+// SECURITY: see course_access's own docblock - a guest, or a user who is
+// not enrolled, on a course with guest access switched on.
+\local_omeroembed\course_access::require_member($context);
 
 // The hotspot_attempt action sits alongside list/create/update/delete on
 // purpose - "any enrolled viewer may do this" is exactly what
@@ -145,7 +148,7 @@ if ($action === 'list') {
 
 if ($action === 'heatmap') {
     tracking_repository::verify_course($embedid, $courseid);
-    $samples = tracking_repository::get_samples($embedid);
+    $samples = tracking_repository::get_samples($embedid, $courseid);
     echo json_encode(array_map(function ($record) {
         return [
             'x' => (float) $record->x,
@@ -185,7 +188,18 @@ if ($action === 'create') {
     $colour = required_param('colour', PARAM_RAW);
     $label = optional_param('label', '', PARAM_TEXT);
     if (!preg_match('/^#[0-9a-fA-F]{6}$/', $colour)) {
-        throw new \moodle_exception('invalidcolour', 'local_omeroembed', '', $colour);
+        throw new \moodle_exception('invalidcolour', 'local_omeroembed');
+    }
+    // SECURITY: every limit an annotation has is enforced here and again in
+    // annotations_repository itself - see its MAX_* constants. Before the
+    // December 2026 audit there were none: one request could store a
+    // polygon of any size, and a script could add annotations without end.
+    if (\core_text::strlen($label) > annotations_repository::MAX_LABEL_LENGTH) {
+        throw new \moodle_exception('annotationtoolarge', 'local_omeroembed');
+    }
+    if (annotations_repository::count_for_user($embedid, $USER->id) >= annotations_repository::MAX_PER_USER_PER_EMBED) {
+        $limit = annotations_repository::MAX_PER_USER_PER_EMBED;
+        throw new \moodle_exception('annotationlimitreached', 'local_omeroembed', '', $limit);
     }
 
     if ($type === annotations_repository::TYPE_POINT) {
@@ -211,11 +225,18 @@ if ($action === 'create') {
         $pointsraw = required_param('points', PARAM_RAW);
         $points = json_decode($pointsraw, true);
         if (!is_array($points) || count($points) < 3) {
-            throw new \moodle_exception('invalidpolygon', 'local_omeroembed', '', $pointsraw);
+            throw new \moodle_exception('invalidpolygon', 'local_omeroembed');
+        }
+        if (count($points) > annotations_repository::MAX_POLYGON_POINTS) {
+            throw new \moodle_exception('annotationtoolarge', 'local_omeroembed');
         }
         foreach ($points as $point) {
-            if (!is_array($point) || count($point) !== 2 || !is_numeric($point[0] ?? null) || !is_numeric($point[1] ?? null)) {
-                throw new \moodle_exception('invalidpolygon', 'local_omeroembed', '', $pointsraw);
+            if (
+                !is_array($point) || count($point) !== 2
+                    || !annotations_repository::is_coordinate($point[0] ?? null)
+                    || !annotations_repository::is_coordinate($point[1] ?? null)
+            ) {
+                throw new \moodle_exception('invalidpolygon', 'local_omeroembed');
             }
         }
         $geometry = ['points' => array_map(function ($point) {
@@ -225,6 +246,14 @@ if ($action === 'create') {
         // Refuse anything else outright rather than silently accepting a
         // shape this version can't render back.
         throw new \moodle_exception('invalidannotationtype', 'local_omeroembed', '', $type);
+    }
+    // PARAM_FLOAT is a bare (float) cast, so "1e999" arrives as INF - which
+    // json_encode() cannot represent, so the shape would be stored as
+    // nothing at all. Same rule hotspot_save already applies.
+    foreach (['x', 'y', 'rx', 'ry'] as $key) {
+        if (array_key_exists($key, $geometry) && !annotations_repository::is_coordinate($geometry[$key])) {
+            throw new \moodle_exception('invalidcoordinates', 'local_omeroembed');
+        }
     }
 
     $record = annotations_repository::create($courseid, $USER->id, $embedid, $type, $geometry, $colour, $label);
@@ -243,6 +272,11 @@ if ($action === 'update') {
     // thing that edits an existing annotation (see js/annotate.js).
     $id = required_param('id', PARAM_INT);
     $rotation = required_param('rotation', PARAM_FLOAT);
+    // Same "1e999" -> INF gap as above: before this check, that value
+    // replaced the annotation's whole stored geometry with nothing.
+    if (!is_finite($rotation)) {
+        throw new \moodle_exception('invalidcoordinates', 'local_omeroembed');
+    }
     $record = annotations_repository::update_rotation($id, $USER->id, $rotation);
     if (!$record) {
         echo json_encode(['updated' => false]);
@@ -311,7 +345,7 @@ if ($action === 'hotspotmulti_save') {
     // invalidregion exception for a malformed element.
     $regionsraw = required_param('regions', PARAM_RAW);
     $regions = json_decode($regionsraw, true);
-    if (!is_array($regions)) {
+    if (!is_array($regions) || count($regions) > hotspot_multi_repository::MAX_REGIONS) {
         throw new \moodle_exception('invalidregion', 'local_omeroembed');
     }
     foreach ($regions as $region) {
@@ -390,6 +424,29 @@ if ($action === 'sample') {
     // (in inject_tracking_script()) only controls whether js/track.js gets
     // loaded in the first place, and can't be trusted as the only gate.
     if (has_capability('moodle/course:manageactivities', $context)) {
+        echo json_encode(['recorded' => false]);
+        exit;
+    }
+
+    // SECURITY: these checks were added by the December 2026 audit, all answered
+    // the same quiet way as "tracking is off" so nothing is revealed.
+    // - Only an enrolled user is ever recorded, never a guest or a visitor
+    // (see course_access - they can only be here at all if the
+    // administrator has switched "allowguests" on).
+    // - The embed has to belong to the course named in the request. Without
+    // this, a student enrolled in one course could add samples to the
+    // heatmap of an embed in another.
+    // - The numbers have to be real numbers in a plausible range ("1e999"
+    // arrives as INF through PARAM_FLOAT).
+    // - One sample per user per embed every MIN_SAMPLE_INTERVAL seconds:
+    // the tracker itself sends one every five, so only a script is ever
+    // refused.
+    if (
+        isguestuser() || !is_enrolled($context, $USER, '', true)
+            || !tracking_repository::belongs_to_course($embedid, $courseid)
+            || !tracking_repository::is_valid_sample($x, $y, $zoompercent)
+            || tracking_repository::sampled_recently($embedid, $USER->id)
+    ) {
         echo json_encode(['recorded' => false]);
         exit;
     }

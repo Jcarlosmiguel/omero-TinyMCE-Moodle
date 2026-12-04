@@ -79,7 +79,7 @@ class capture_heatmap_frames extends \core\task\scheduled_task {
                 continue;
             }
 
-            $samples = tracking_repository::get_samples($tracking->embedid);
+            $samples = tracking_repository::get_samples($tracking->embedid, (int) $tracking->courseid);
             $frame = heatmap_renderer::render_frame($base['jpeg'], $samples, $base['nativewidth'], $base['nativeheight']);
             if ($frame === null) {
                 $skipped++;

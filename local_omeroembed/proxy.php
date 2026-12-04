@@ -99,6 +99,18 @@ if (!$courseid || $subject === '') {
 
 $path = optional_param('path', '/iviewer/', PARAM_PATH);
 
+// SECURITY: PARAM_PATH removes a literal ".." but knows nothing about
+// percent-encoding, and the prefix check further down only looks at how
+// the string starts. "/static/%2e%2e/webclient/..." passed both and was
+// sent upstream unchanged, where the web server in front of OMERO decodes
+// it and serves a path outside the four allowed prefixes. Confirmed
+// against a test server during the December 2026 audit. None of the paths
+// iviewer itself requests contain an encoded character before the "?", so
+// one there is refused outright rather than decoded and re-checked.
+if (str_contains(explode('?', $path, 2)[0], '%')) {
+    throw new \moodle_exception('invalidproxypath', 'local_omeroembed', '', $path);
+}
+
 // Set only on the authoring tool's own live preview iframe src (see author.php) -
 // never present on a generated embed's src, since that's built by author.js's
 // buildViewUrl()/generateEmbed() from the *unmodified* base proxy URL. Lets
@@ -153,6 +165,10 @@ $heatmap = optional_param('heatmap', false, PARAM_BOOL);
 
 $course = get_course($courseid);
 require_login($course);
+// SECURITY: require_login() also lets in a guest, or a signed-in user who
+// is not enrolled, when the course has guest access switched on - see
+// course_access's own docblock.
+\local_omeroembed\course_access::require_member(context_course::instance($courseid));
 
 if ($heatmap) {
     require_capability('local/omeroembed:viewheatmap', context_course::instance($courseid));
@@ -418,23 +434,49 @@ if (looks_like_stale_session($result)) {
 }
 ['status' => $status, 'contenttype' => $contenttype, 'body' => $responsebody, 'location' => $locationheader] = $result;
 
+// Checked before anything is sent, so a refusal is a clean error page
+// rather than one carrying OMERO's own status code.
+if ($locationheader && !in_array_prefix($locationheader, PROXY_PATH_PREFIXES)) {
+    // Anything but a root-relative path inside the allowed prefixes (e.g.
+    // an absolute URL pointing straight at OMERO) is exactly what this
+    // proxy exists to prevent leaking - refuse rather than forward it.
+    // The address itself is logged for the administrator, not shown: the
+    // message is displayed to whoever is viewing the embed.
+    debugging('local_omeroembed: refused redirect from OMERO to ' . $locationheader, DEBUG_DEVELOPER);
+    throw new \moodle_exception('invalidproxypath', 'local_omeroembed', '', '(redirect)');
+}
+
 http_response_code($status);
-if ($contenttype) {
-    header('Content-Type: ' . $contenttype);
+// SECURITY: this response is served from Moodle's own origin, so what the
+// browser is told about its type matters as much as its content.
+// - A response with no type at all used to be sent with PHP's default,
+// text/html. It is now sent as a download-only type.
+// - nosniff stops a browser from deciding for itself that a file declared
+// as an image or text is really a web page or a script.
+// - The viewer page itself (/iviewer/) is the only document that has to
+// run as part of this site: it calls ajax.php and talks to the page
+// embedding it. Any other HTML, XML or SVG document that OMERO returns
+// (an error page, or a file somebody stored on the OMERO server) is
+// sandboxed, so if it is ever opened directly its scripts run with no
+// access to this site's cookies, pages or session key. Images, style
+// sheets, scripts and JSON loaded by the viewer are not documents and
+// are unaffected. Confirmed against a test server during the December
+// 2026 audit: before this, an HTML file reachable under /webgateway/
+// ran its script as the signed-in Moodle user.
+if (!$contenttype) {
+    $contenttype = 'application/octet-stream';
+}
+header('Content-Type: ' . $contenttype);
+header('X-Content-Type-Options: nosniff');
+if ($path !== '/iviewer/' && preg_match('/html|xml|svg/i', $contenttype)) {
+    header('Content-Security-Policy: sandbox');
 }
 
 if ($locationheader) {
     // Root-relative redirect (the only kind OMERO's own url_filter-scoped paths
     // should ever produce) - rewrite the same way response-body URLs are, so the
     // browser's follow-up request comes back through this proxy too.
-    if (in_array_prefix($locationheader, PROXY_PATH_PREFIXES)) {
-        header('Location: ' . $proxybase . '?' . http_build_query(['path' => $locationheader], '', '&'));
-    } else {
-        // Anything else (e.g. an absolute URL pointing straight at OMERO) is
-        // exactly what this proxy exists to prevent leaking - refuse rather
-        // than forward it verbatim.
-        throw new \moodle_exception('invalidproxypath', 'local_omeroembed', '', $locationheader);
-    }
+    header('Location: ' . $proxybase . '?' . http_build_query(['path' => $locationheader], '', '&'));
 }
 
 if ($contenttype && str_contains($contenttype, 'text/css')) {
@@ -720,7 +762,7 @@ function rewrite_css_relative_urls(string $body, string $proxybase, string $path
 function inject_server_workaround(string $body, string $proxybase): string {
     $value = $proxybase . '?' . http_build_query(['path' => ''], '', '&');
     $script = '<script>window.INITIAL_REQUEST_PARAMS = window.INITIAL_REQUEST_PARAMS || {};'
-        . "window.INITIAL_REQUEST_PARAMS['undefined'] = " . json_encode($value) . ';</script>';
+        . "window.INITIAL_REQUEST_PARAMS['undefined'] = " . json_encode($value, JSON_HEX_TAG | JSON_HEX_AMP) . ';</script>';
     // Must land AFTER Django's own inline `window.INITIAL_REQUEST_PARAMS = {...}`
     // block, not before - that block does a full reassignment (`= {}`, then sets
     // each key), which would silently wipe out an 'undefined' key set any earlier
@@ -1307,7 +1349,7 @@ function inject_annotation_script(
         ],
     ];
     $configscript = '<script id="omero-annotate-config" type="application/json">'
-        . json_encode($config) . '</script>';
+        . json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP) . '</script>';
     $srcscript = '<script src="' . local_omeroembed_versioned_script_url('annotate.js')->out(false) . '"></script>';
 
     $withscript = preg_replace('#(</head>)#i', $configscript . $srcscript . '$1', $body, 1);
@@ -1364,7 +1406,7 @@ function inject_tracking_script(string $body, int $courseid, string $embedid): s
         'noticeText' => get_string('trackingnotice', 'local_omeroembed'),
     ];
     $configscript = '<script id="omero-track-config" type="application/json">'
-        . json_encode($config) . '</script>';
+        . json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP) . '</script>';
     $srcscript = '<script src="' . local_omeroembed_versioned_script_url('track.js')->out(false) . '"></script>';
 
     $withscript = preg_replace('#(</head>)#i', $configscript . $srcscript . '$1', $body, 1);
@@ -1392,7 +1434,7 @@ function inject_heatmap_view_script(string $body, int $courseid, string $embedid
         'ajaxurl' => (new \moodle_url('/local/omeroembed/ajax.php'))->out(false),
     ];
     $configscript = '<script id="omero-heatmap-config" type="application/json">'
-        . json_encode($config) . '</script>';
+        . json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP) . '</script>';
     $srcscript = '<script src="' . local_omeroembed_versioned_script_url('heatmap-view.js')->out(false) . '"></script>';
 
     $withscript = preg_replace('#(</head>)#i', $configscript . $srcscript . '$1', $body, 1);
@@ -1452,7 +1494,7 @@ function inject_teacher_heatmap_link(string $body, int $courseid, string $embedi
         'label' => get_string('viewheatmaplink', 'local_omeroembed'),
     ];
     $configscript = '<script id="omero-teacher-heatmap-link-config" type="application/json">'
-        . json_encode($config) . '</script>';
+        . json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP) . '</script>';
 
     // Same defensive-poll idiom as annotate.js's findViewer()/init() -
     // waits for the real ol3-viewer element (a reliable "the app has
@@ -1541,7 +1583,7 @@ function inject_hotspot_author_script(string $body, int $courseid, string $embed
         ],
     ];
     $configscript = '<script id="omero-hotspot-author-config" type="application/json">'
-        . json_encode($config) . '</script>';
+        . json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP) . '</script>';
     $srcscript = '<script src="' . local_omeroembed_versioned_script_url('hotspot-author.js')->out(false) . '"></script>';
 
     $withscript = preg_replace('#(</head>)#i', $configscript . $srcscript . '$1', $body, 1);
@@ -1578,7 +1620,7 @@ function inject_hotspot_attempt_script(string $body, int $courseid, string $embe
         ],
     ];
     $configscript = '<script id="omero-hotspot-attempt-config" type="application/json">'
-        . json_encode($config) . '</script>';
+        . json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP) . '</script>';
     $srcscript = '<script src="' . local_omeroembed_versioned_script_url('hotspot-attempt.js')->out(false) . '"></script>';
 
     $withscript = preg_replace('#(</head>)#i', $configscript . $srcscript . '$1', $body, 1);
@@ -1609,7 +1651,7 @@ function inject_hotspot_edit_form_script(string $body): string {
         ],
     ];
     $configscript = '<script id="omero-hotspot-qtype-author-config" type="application/json">'
-        . json_encode($config) . '</script>';
+        . json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP) . '</script>';
     $srcscript = '<script src="' . local_omeroembed_versioned_script_url('hotspot-qtype-author.js')->out(false) . '"></script>';
 
     $withscript = preg_replace('#(</head>)#i', $configscript . $srcscript . '$1', $body, 1);
@@ -1666,7 +1708,7 @@ function inject_hotspot_multi_author_script(string $body, int $courseid, string 
         ],
     ];
     $configscript = '<script id="omero-hotspotmulti-author-config" type="application/json">'
-        . json_encode($config) . '</script>';
+        . json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP) . '</script>';
     $srcscript = '<script src="' . local_omeroembed_versioned_script_url('hotspot-multi-author.js')->out(false) . '"></script>';
 
     $withscript = preg_replace('#(</head>)#i', $configscript . $srcscript . '$1', $body, 1);
@@ -1696,7 +1738,7 @@ function inject_hotspot_multi_attempt_script(string $body, int $courseid, string
         ],
     ];
     $configscript = '<script id="omero-hotspotmulti-attempt-config" type="application/json">'
-        . json_encode($config) . '</script>';
+        . json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP) . '</script>';
     $srcscript = '<script src="' . local_omeroembed_versioned_script_url('hotspot-multi-attempt.js')->out(false) . '"></script>';
 
     $withscript = preg_replace('#(</head>)#i', $configscript . $srcscript . '$1', $body, 1);
@@ -1725,7 +1767,7 @@ function inject_hotspot_multi_edit_form_script(string $body): string {
         ],
     ];
     $configscript = '<script id="omero-hotspotmulti-qtype-author-config" type="application/json">'
-        . json_encode($config) . '</script>';
+        . json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP) . '</script>';
     $scripturl = local_omeroembed_versioned_script_url('hotspot-multi-qtype-author.js');
     $srcscript = '<script src="' . $scripturl->out(false) . '"></script>';
 

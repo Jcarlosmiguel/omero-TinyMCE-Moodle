@@ -861,7 +861,7 @@
         // has no way to know an existing question's already-saved regions
         // on its own.
         window.addEventListener('message', function(event) {
-            if (event.origin !== window.location.origin) {
+            if (event.origin !== window.location.origin || event.source !== window.parent) {
                 return;
             }
             if (!event.data || event.data.type !== 'omero-hotspot-multi-load-geometry') {

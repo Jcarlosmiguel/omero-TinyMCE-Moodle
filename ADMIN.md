@@ -30,6 +30,16 @@ The real OMERO.web server this plugin talks to, e.g.
 request is proxied through Moodle, so this address (and the credentials
 below) never reach a student's browser.
 
+### Let guests and non-enrolled visitors load slides
+
+Off by default, and new in 1.10.0. Slides load only for people who are
+enrolled in the course, or who can see it without enrolling (managers and
+administrators). Before 1.10.0, if a course had Moodle's guest access
+switched on, guests and signed-in users who were not enrolled could also
+load its slides through the teacher's OMERO connection. If you have
+open-access courses where that is what you want, switch this on. Guests can
+never annotate, and their viewing is never recorded for heatmaps.
+
 ### Data retention
 
 How long gathered heatmap viewing data (and the periodic heatmap video
@@ -285,6 +295,64 @@ a 32-byte file stored entirely outside the database
 compromise (a leaked backup, a leaked DB credential) is not sufficient on
 its own to decrypt any stored password; separate filesystem access to the
 Moodle dataroot is required too.
+
+### December 2026 audit (release 1.10.0)
+
+A second full audit, of every web-reachable file and of backup and
+restore, by two independent reviews, with each proxy finding reproduced
+against a test OMERO server before and after its fix. **If you are running
+a version older than `2026120402`, upgrade.**
+
+**Fixed - the proxy could be made to request OMERO paths outside the four
+it allows.** An encoded `..` in the requested path passed the check and
+was decoded by the OMERO web server. Such paths are now refused.
+
+**Fixed - content from OMERO other than the viewer could run as part of
+the Moodle site.** An HTML or SVG file reachable under an allowed path was
+passed on with its own type and ran with the viewer's session. Every
+response now tells the browser not to guess its type, and any document
+other than the viewer page itself is sandboxed.
+
+**Fixed - guests could load slides.** See "Let guests and non-enrolled
+visitors load slides" above.
+
+**Fixed - heatmap data could be read or polluted across courses.** A
+student could add viewport samples to an embed in another course, and once
+the nightly cleanup had retired an embed, its remaining samples and video
+frames could be downloaded by a teacher of any course who knew its id. All
+heatmap data is now tied to its course on every read, write and delete.
+
+**Fixed - the nightly cleanup switched tracking off for embeds in section
+summaries and questions,** because it did not look there.
+
+**Fixed - a kept backup could authorise a connection after its owner had
+removed it.** An authorisation in a backup is now honoured only while the
+connection is still in use in the course the backup was made from (or that
+course no longer exists). Backups made with 1.8.0 to 1.9.1 restore like a
+backup with no authorisation; make a fresh backup after upgrading.
+
+**Fixed - a hand-edited backup could insert unchecked data.** Every row
+read from a backup is now validated like a web request, tracking always
+comes back switched off, and heatmap data is not restored under an embed
+that belongs to another course.
+
+**Fixed - missing limits.** Annotations (count, size, note length),
+viewport samples (rate, range), logged hotspot attempts, heatmap video
+frames and the gather window all now have one. A crafted number could
+previously blank a stored annotation.
+
+**Fixed - the scan of existing content counted text written by students**
+(forum posts, profiles, submissions). It now reads only content a teacher
+wrote.
+
+**What this plugin trusts.** The OMERO server named in "OMERO base URL" is
+trusted: its viewer page and scripts run inside Moodle pages for signed-in
+users. Use `https`, and point it only at a server you control or trust as
+you would any other code installed on the site. A connection gives
+everyone who can load slides in a course the same view of OMERO that its
+account has, not only the embedded slide - which is why the built-in
+guide recommends a dedicated account per course or year group and a
+separate one for exam material.
 
 ## Known limitations
 

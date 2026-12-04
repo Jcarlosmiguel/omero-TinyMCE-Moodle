@@ -108,6 +108,8 @@ class provider implements
                 'colour' => 'privacy:metadata:local_omeroembed_annotations:colour',
                 'label' => 'privacy:metadata:local_omeroembed_annotations:label',
                 'timecreated' => 'privacy:metadata:local_omeroembed_annotations:timecreated',
+                'timemodified' => 'privacy:metadata:local_omeroembed_annotations:timemodified',
+                'type' => 'privacy:metadata:local_omeroembed_annotations:type',
             ],
             'privacy:metadata:local_omeroembed_annotations'
         );
@@ -165,6 +167,30 @@ class provider implements
                 'timemodified' => 'privacy:metadata:local_omeroembed_subjects:timemodified',
             ],
             'privacy:metadata:local_omeroembed_subjects'
+        );
+
+        // Course content and access records that name the member of staff
+        // who made them. Declared so the privacy registry is complete; they
+        // are not a student's data, and are kept or removed with the course
+        // or the connection they belong to (see this class's own docblock).
+        $items->add_database_table(
+            'local_omeroembed_hotspots',
+            ['createdby' => 'privacy:metadata:local_omeroembed_hotspots:createdby'],
+            'privacy:metadata:local_omeroembed_hotspots'
+        );
+        $items->add_database_table(
+            'local_omeroembed_hotspot_multi',
+            ['createdby' => 'privacy:metadata:local_omeroembed_hotspot_multi:createdby'],
+            'privacy:metadata:local_omeroembed_hotspot_multi'
+        );
+        $items->add_database_table(
+            'local_omeroembed_subject_grants',
+            [
+                'grantedby' => 'privacy:metadata:local_omeroembed_subject_grants:grantedby',
+                'courseid' => 'privacy:metadata:local_omeroembed_subject_grants:courseid',
+                'timecreated' => 'privacy:metadata:local_omeroembed_subject_grants:timecreated',
+            ],
+            'privacy:metadata:local_omeroembed_subject_grants'
         );
 
         return $items;

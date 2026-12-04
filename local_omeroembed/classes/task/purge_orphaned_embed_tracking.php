@@ -61,6 +61,20 @@ namespace local_omeroembed\task;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class purge_orphaned_embed_tracking extends \core\task\scheduled_task {
+    /** @var array Other [table, column] pairs that can hold an embed - see embedid_still_referenced(). */
+    private const ELSEWHERE = [
+        ['course_sections', 'summary'],
+        ['course', 'summary'],
+        ['question', 'questiontext'],
+        ['question', 'generalfeedback'],
+        ['question_answers', 'answer'],
+        ['question_answers', 'feedback'],
+        ['question_hints', 'hint'],
+        ['quiz_feedback', 'feedbacktext'],
+        ['lesson_answers', 'answer'],
+        ['lesson_answers', 'response'],
+    ];
+
     /**
      * The task's name, shown in the admin scheduled tasks list.
      *
@@ -144,10 +158,31 @@ class purge_orphaned_embed_tracking extends \core\task\scheduled_task {
                 continue;
             }
             $columns = $DB->get_columns($table);
-            if (!isset($columns['course']) || !isset($columns['intro'])) {
+            if (!isset($columns['course'])) {
                 continue;
             }
-            if (self::table_contains($table, 'course', $courseid, 'intro', $needle)) {
+            // Every text column of the activity's own table, not only its
+            // intro: a Page's content, a Label's text, a Lesson's or Quiz's
+            // own fields.
+            foreach ($columns as $name => $column) {
+                if ($column->meta_type === 'X' && self::table_contains($table, 'course', $courseid, $name, $needle)) {
+                    return true;
+                }
+            }
+        }
+
+        // Places an embed can also be, which the first version of this
+        // task never looked in - so it treated an embed in a section
+        // summary or in a question as deleted, and switched its tracking
+        // off every night. An embed id is unique across the site, so these
+        // are searched without tying them to the course. Found by the
+        // December 2026 audit.
+        foreach (self::ELSEWHERE as [$table, $column]) {
+            if (!$DB->get_manager()->table_exists($table)) {
+                continue;
+            }
+            $select = $DB->sql_like($column, ':needle');
+            if ($DB->record_exists_select($table, $select, ['needle' => '%' . $DB->sql_like_escape($needle) . '%'])) {
                 return true;
             }
         }

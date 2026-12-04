@@ -59,7 +59,7 @@ tracking_repository::verify_course($embedid, $courseid);
 // non-trivial work; no reason to hold the session lock through it.
 \core\session\manager::write_close();
 
-$frames = heatmap_frame_repository::get_frames_for_embed($embedid);
+$frames = heatmap_frame_repository::get_frames_for_embed($embedid, $courseid);
 if (empty($frames)) {
     throw new \moodle_exception('novideoframes', 'local_omeroembed');
 }

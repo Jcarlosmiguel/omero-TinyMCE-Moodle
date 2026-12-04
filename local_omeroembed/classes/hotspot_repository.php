@@ -33,6 +33,9 @@ namespace local_omeroembed;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class hotspot_repository {
+    /** @var int Most attempts logged for one user on one embed. */
+    const MAX_ATTEMPTS_PER_USER = 500;
+
     /**
      * Confirms $embedid actually belongs to $courseid before any caller
      * proceeds to read/write/clear/attempt its hidden region.
@@ -304,6 +307,13 @@ class hotspot_repository {
         bool $correct
     ): void {
         global $DB;
+
+        // Stops one user filling the table from a script: the answer is
+        // still given, it is just no longer logged after this many tries.
+        $sofar = $DB->count_records('local_omeroembed_hotspot_attempts', ['embedid' => $embedid, 'userid' => $userid]);
+        if ($sofar >= self::MAX_ATTEMPTS_PER_USER) {
+            return;
+        }
 
         $DB->insert_record('local_omeroembed_hotspot_attempts', (object) [
             'courseid' => $courseid,

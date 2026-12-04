@@ -155,10 +155,14 @@ $plugin->component = 'qtype_omerohotspot';
 // the connection as in use in that course; a verified question shown in
 // any course records it there, where before that only happened in
 // courses its owner did not teach.
-$plugin->version   = 2026120400;
+// 2026120401 (1.2.2): hardening from the December 2026 audit. On restore,
+// the question's connection, image and dataset ids are cleaned before
+// they are stored, so an
+// edited backup file cannot make a restore fail part-way.
+$plugin->version   = 2026120401;
 $plugin->requires  = 2024100100;
 $plugin->maturity  = MATURITY_STABLE;
-$plugin->release   = '1.2.1';
+$plugin->release   = '1.2.2';
 $plugin->supported = [405, 503]; // Inclusive range (4.5-5.3) - core requires exactly [min, max], not a discrete list.
 
 // Reuses local_omeroembed's proxy.php (the entire locked-down OMERO-

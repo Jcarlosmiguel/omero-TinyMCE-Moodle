@@ -51,6 +51,18 @@ class annotations_repository {
     /** @var int The maximum number of colours offered on the annotation toolbar at once. */
     const MAX_COLOURS = 4;
 
+    /** @var int Most annotations one user may keep on one embed. */
+    const MAX_PER_USER_PER_EMBED = 200;
+
+    /** @var int Most corner points one polygon may have. */
+    const MAX_POLYGON_POINTS = 500;
+
+    /** @var int Longest note (characters) an annotation may carry. */
+    const MAX_LABEL_LENGTH = 1000;
+
+    /** @var int Largest coordinate or radius (image pixels, either sign) a shape may use. */
+    const MAX_COORDINATE = 10000000;
+
     /** @var string A fixed-screen-size pin, Google Maps style - geometry {x,y}. */
     const TYPE_POINT = 'point';
 
@@ -144,6 +156,85 @@ class annotations_repository {
     }
 
     /**
+     * How many annotations a user already has on one embed.
+     *
+     * @param string $embedid
+     * @param int $userid
+     * @return int
+     */
+    public static function count_for_user(string $embedid, int $userid): int {
+        global $DB;
+
+        return $DB->count_records('local_omeroembed_annotations', ['embedid' => $embedid, 'userid' => $userid]);
+    }
+
+    /**
+     * Whether a value is a usable coordinate: a finite number inside
+     * MAX_COORDINATE. "1e999" is numeric but becomes INF, which
+     * json_encode() cannot store.
+     *
+     * @param mixed $value
+     * @return bool
+     */
+    public static function is_coordinate($value): bool {
+        if (!is_int($value) && !is_float($value) && !(is_string($value) && is_numeric($value))) {
+            return false;
+        }
+        $number = (float) $value;
+        return is_finite($number) && abs($number) <= self::MAX_COORDINATE;
+    }
+
+    /**
+     * Checks a shape that did not come through ajax.php (a row read from a
+     * backup file) against the same rules, returning it in stored form.
+     *
+     * @param string $type
+     * @param mixed $geometry Decoded JSON.
+     * @return array|null Null if the shape is not one this plugin could have stored.
+     */
+    public static function clean_geometry(string $type, $geometry): ?array {
+        if (!is_array($geometry)) {
+            return null;
+        }
+        if ($type === self::TYPE_POLYGON) {
+            $points = $geometry['points'] ?? null;
+            if (!is_array($points) || count($points) < 3 || count($points) > self::MAX_POLYGON_POINTS) {
+                return null;
+            }
+            $clean = [];
+            foreach ($points as $point) {
+                if (
+                    !is_array($point) || count($point) !== 2
+                        || !self::is_coordinate($point[0] ?? null) || !self::is_coordinate($point[1] ?? null)
+                ) {
+                    return null;
+                }
+                $clean[] = [(float) $point[0], (float) $point[1]];
+            }
+            return ['points' => $clean];
+        }
+        if ($type === self::TYPE_POINT) {
+            $keys = ['x', 'y'];
+        } else if ($type === self::TYPE_ELLIPSE || $type === self::TYPE_RECTANGLE) {
+            $keys = ['x', 'y', 'rx', 'ry', 'rotation'];
+            $geometry['rotation'] = $geometry['rotation'] ?? 0;
+        } else {
+            return null;
+        }
+        $clean = [];
+        foreach ($keys as $key) {
+            if (!self::is_coordinate($geometry[$key] ?? null)) {
+                return null;
+            }
+            $clean[$key] = (float) $geometry[$key];
+        }
+        if (isset($clean['rx']) && ($clean['rx'] <= 0 || $clean['ry'] <= 0)) {
+            return null;
+        }
+        return $clean;
+    }
+
+    /**
      * Creates a new annotation row.
      *
      * @param int $courseid
@@ -169,13 +260,27 @@ class annotations_repository {
     ): \stdClass {
         global $DB;
 
+        // Enforced here as well as in ajax.php, so no future caller can
+        // store a shape that cannot be read back or that has no size limit.
+        $encoded = json_encode($geometry);
+        $pointcount = isset($geometry['points']) && is_array($geometry['points']) ? count($geometry['points']) : 0;
+        if (
+            $encoded === false || $pointcount > self::MAX_POLYGON_POINTS
+                || \core_text::strlen($label) > self::MAX_LABEL_LENGTH
+        ) {
+            throw new \moodle_exception('annotationtoolarge', 'local_omeroembed');
+        }
+        if (self::count_for_user($embedid, $userid) >= self::MAX_PER_USER_PER_EMBED) {
+            throw new \moodle_exception('annotationlimitreached', 'local_omeroembed', '', self::MAX_PER_USER_PER_EMBED);
+        }
+
         $now = time();
         $record = (object) [
             'courseid' => $courseid,
             'userid' => $userid,
             'embedid' => $embedid,
             'type' => $type,
-            'geometry' => json_encode($geometry),
+            'geometry' => $encoded,
             'colour' => $colour,
             'label' => $label,
             'timecreated' => $now,
@@ -206,6 +311,11 @@ class annotations_repository {
         }
 
         $geometry = json_decode($record->geometry, true);
+        // A point or polygon has no rotation, and a non-finite one cannot be
+        // encoded: either way the stored shape is left exactly as it was.
+        if (!is_array($geometry) || !array_key_exists('rotation', $geometry) || !is_finite($rotation)) {
+            return null;
+        }
         $geometry['rotation'] = $rotation;
         $record->geometry = json_encode($geometry);
         $record->timemodified = time();

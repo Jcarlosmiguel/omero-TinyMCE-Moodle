@@ -216,8 +216,37 @@ class restore_local_omeroembed_plugin extends restore_local_plugin {
             // false-positive dedup against unrelated data.
             return;
         }
-        $data->courseid = $this->task->get_courseid();
-        $DB->insert_record('local_omeroembed_embed_tracking', $data);
+        // SECURITY: a backup file is no more trusted than a web request.
+        // Only the embed's identity and where its slide comes from are
+        // taken from it. Tracking itself always comes back switched off,
+        // so a restored course never starts recording students because a
+        // file said so: its teacher starts it, as for any new embed.
+        $courseid = (int) $this->task->get_courseid();
+        $embedid = clean_param((string) ($data->embedid ?? ''), PARAM_ALPHANUMEXT);
+        if ($embedid === '' || $embedid !== (string) $data->embedid || strlen($embedid) > 36) {
+            return;
+        }
+        $sourceurl = \local_omeroembed\tracking_repository::canonical_sourceurl(
+            (string) ($data->sourceurl ?? ''),
+            (int) $this->task->get_old_courseid()
+        );
+        if ($sourceurl !== null) {
+            $sourceurl = str_replace(
+                '/proxy.php/' . (int) $this->task->get_old_courseid() . '/',
+                '/proxy.php/' . $courseid . '/',
+                $sourceurl
+            );
+        }
+        $now = time();
+        $DB->insert_record('local_omeroembed_embed_tracking', (object) [
+            'courseid' => $courseid,
+            'embedid' => $embedid,
+            'enabled' => 0,
+            'trackinguntil' => null,
+            'sourceurl' => (string) $sourceurl,
+            'timecreated' => $now,
+            'timemodified' => $now,
+        ]);
     }
 
     /**
@@ -229,8 +258,22 @@ class restore_local_omeroembed_plugin extends restore_local_plugin {
         global $DB;
 
         $data = (object) $data;
-        $data->courseid = $this->task->get_courseid();
-        $DB->insert_record('local_omeroembed_heatmap_frames', $data);
+        $embedid = $this->own_embedid($data->embedid ?? '');
+        $framedata = (string) ($data->framedata ?? '');
+        // A frame is a base64-encoded GIF of a known rough size - see
+        // heatmap_frame_repository. Anything else is not one.
+        if (
+            $embedid === null || strlen($framedata) > self::MAX_FRAMEDATA_LENGTH
+                || !str_starts_with($framedata, 'R0lGOD') || base64_decode($framedata, true) === false
+        ) {
+            return;
+        }
+        $DB->insert_record('local_omeroembed_heatmap_frames', (object) [
+            'courseid' => (int) $this->task->get_courseid(),
+            'embedid' => $embedid,
+            'framedata' => $framedata,
+            'timecreated' => $this->past_time($data->timecreated ?? 0),
+        ]);
     }
 
     /**
@@ -254,6 +297,9 @@ class restore_local_omeroembed_plugin extends restore_local_plugin {
         $data = (object) $data;
         // See process_local_omeroembed_embed_tracking()'s own comment - same
         // site-wide UNIQUE-on-embedid collision risk, same defensive skip.
+        if ($this->clean_embedid($data->embedid ?? '') === null) {
+            return;
+        }
         if ($DB->record_exists('local_omeroembed_hotspots', ['embedid' => $data->embedid])) {
             return;
         }
@@ -293,6 +339,9 @@ class restore_local_omeroembed_plugin extends restore_local_plugin {
         $data = (object) $data;
         // See process_local_omeroembed_embed_tracking()'s own comment - same
         // site-wide UNIQUE-on-embedid collision risk, same defensive skip.
+        if ($this->clean_embedid($data->embedid ?? '') === null) {
+            return;
+        }
         if ($DB->record_exists('local_omeroembed_hotspot_multi', ['embedid' => $data->embedid])) {
             return;
         }
@@ -338,12 +387,32 @@ class restore_local_omeroembed_plugin extends restore_local_plugin {
 
         $data = (object) $data;
         $newuserid = $this->get_mappingid('user', $data->userid);
-        if (!$newuserid) {
+        $embedid = $this->clean_embedid($data->embedid ?? '');
+        if (!$newuserid || $embedid === null) {
             return;
         }
-        $data->courseid = $this->task->get_courseid();
-        $data->userid = $newuserid;
-        $DB->insert_record('local_omeroembed_annotations', $data);
+        // The same rules ajax.php applies to a new annotation.
+        $type = (string) ($data->type ?? '');
+        $geometry = \local_omeroembed\annotations_repository::clean_geometry($type, json_decode($data->geometry ?? '', true));
+        $colour = (string) ($data->colour ?? '');
+        $label = clean_param((string) ($data->label ?? ''), PARAM_TEXT);
+        if (
+            $geometry === null || !preg_match('/^#[0-9a-fA-F]{6}$/', $colour)
+                || \core_text::strlen($label) > \local_omeroembed\annotations_repository::MAX_LABEL_LENGTH
+        ) {
+            return;
+        }
+        $DB->insert_record('local_omeroembed_annotations', (object) [
+            'courseid' => (int) $this->task->get_courseid(),
+            'userid' => $newuserid,
+            'embedid' => $embedid,
+            'type' => $type,
+            'geometry' => json_encode($geometry),
+            'colour' => $colour,
+            'label' => $label,
+            'timecreated' => $this->past_time($data->timecreated ?? 0),
+            'timemodified' => $this->past_time($data->timemodified ?? 0),
+        ]);
     }
 
     /**
@@ -356,12 +425,25 @@ class restore_local_omeroembed_plugin extends restore_local_plugin {
 
         $data = (object) $data;
         $newuserid = $this->get_mappingid('user', $data->userid);
-        if (!$newuserid) {
+        $embedid = $this->own_embedid($data->embedid ?? '');
+        $x = (float) ($data->x ?? 0);
+        $y = (float) ($data->y ?? 0);
+        $zoompercent = (float) ($data->zoompercent ?? 0);
+        if (
+            !$newuserid || $embedid === null
+                || !\local_omeroembed\tracking_repository::is_valid_sample($x, $y, $zoompercent)
+        ) {
             return;
         }
-        $data->courseid = $this->task->get_courseid();
-        $data->userid = $newuserid;
-        $DB->insert_record('local_omeroembed_view_samples', $data);
+        $DB->insert_record('local_omeroembed_view_samples', (object) [
+            'courseid' => (int) $this->task->get_courseid(),
+            'embedid' => $embedid,
+            'userid' => $newuserid,
+            'x' => $x,
+            'y' => $y,
+            'zoompercent' => $zoompercent,
+            'timecreated' => $this->past_time($data->timecreated ?? 0),
+        ]);
     }
 
     /**
@@ -370,16 +452,7 @@ class restore_local_omeroembed_plugin extends restore_local_plugin {
      * @param array|object $data
      */
     public function process_local_omeroembed_hotspot_attempt($data) {
-        global $DB;
-
-        $data = (object) $data;
-        $newuserid = $this->get_mappingid('user', $data->userid);
-        if (!$newuserid) {
-            return;
-        }
-        $data->courseid = $this->task->get_courseid();
-        $data->userid = $newuserid;
-        $DB->insert_record('local_omeroembed_hotspot_attempts', $data);
+        $this->restore_attempt('local_omeroembed_hotspot_attempts', (object) $data);
     }
 
     /**
@@ -388,15 +461,92 @@ class restore_local_omeroembed_plugin extends restore_local_plugin {
      * @param array|object $data
      */
     public function process_local_omeroembed_hotspot_multi_attempt($data) {
+        $this->restore_attempt('local_omeroembed_hotspot_multi_attempts', (object) $data);
+    }
+
+    /** @var int Longest base64 frame accepted from a backup (about 6 MB of GIF). */
+    const MAX_FRAMEDATA_LENGTH = 8388608;
+
+    /**
+     * One restored attempt row, for either hotspot activity.
+     *
+     * @param string $table
+     * @param \stdClass $data
+     */
+    private function restore_attempt(string $table, \stdClass $data): void {
         global $DB;
 
-        $data = (object) $data;
         $newuserid = $this->get_mappingid('user', $data->userid);
-        if (!$newuserid) {
+        $embedid = $this->clean_embedid($data->embedid ?? '');
+        $x = (float) ($data->x ?? 0);
+        $y = (float) ($data->y ?? 0);
+        if (
+            !$newuserid || $embedid === null
+                || !\local_omeroembed\annotations_repository::is_coordinate($x)
+                || !\local_omeroembed\annotations_repository::is_coordinate($y)
+        ) {
             return;
         }
-        $data->courseid = $this->task->get_courseid();
-        $data->userid = $newuserid;
-        $DB->insert_record('local_omeroembed_hotspot_multi_attempts', $data);
+        $DB->insert_record($table, (object) [
+            'courseid' => (int) $this->task->get_courseid(),
+            'embedid' => $embedid,
+            'userid' => $newuserid,
+            'x' => $x,
+            'y' => $y,
+            'correct' => empty($data->correct) ? 0 : 1,
+            'timecreated' => $this->past_time($data->timecreated ?? 0),
+        ]);
+    }
+
+    /**
+     * An embed id as this plugin writes them (see js/author.js), or null.
+     *
+     * @param mixed $embedid
+     * @return string|null
+     */
+    private function clean_embedid($embedid): ?string {
+        $embedid = (string) $embedid;
+        if ($embedid === '' || strlen($embedid) > 36 || clean_param($embedid, PARAM_ALPHANUMEXT) !== $embedid) {
+            return null;
+        }
+        return $embedid;
+    }
+
+    /**
+     * The embed id, if heatmap data for it may be restored into this
+     * course: not when the embed is already set up in a different course.
+     *
+     * SECURITY: embed ids are not changed by a restore, so without this a
+     * hand-made backup restored anywhere on the site could add samples or
+     * frames under another course's embed. (A plain copy of a course is
+     * affected too, deliberately: the copy's embeds are the original's, and
+     * the original keeps its own heatmap.)
+     *
+     * @param mixed $embedid
+     * @return string|null
+     */
+    private function own_embedid($embedid): ?string {
+        global $DB;
+
+        $embedid = $this->clean_embedid($embedid);
+        if ($embedid === null) {
+            return null;
+        }
+        $owner = $DB->get_field('local_omeroembed_embed_tracking', 'courseid', ['embedid' => $embedid]);
+        if ($owner === false || (int) $owner !== (int) $this->task->get_courseid()) {
+            return null;
+        }
+        return $embedid;
+    }
+
+    /**
+     * A timestamp from a backup, never later than now: a future one would
+     * never be removed by the retention task.
+     *
+     * @param mixed $time
+     * @return int
+     */
+    private function past_time($time): int {
+        return max(0, min((int) $time, time()));
     }
 }

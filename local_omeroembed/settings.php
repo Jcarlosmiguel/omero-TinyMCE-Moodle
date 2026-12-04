@@ -75,6 +75,15 @@ if ($hassiteconfig) {
         PARAM_URL
     ));
 
+    // Off by default: see classes/course_access.php. Only a site that
+    // deliberately publishes slides in open-access courses turns this on.
+    $settings->add(new admin_setting_configcheckbox(
+        'local_omeroembed/allowguests',
+        get_string('allowguests', 'local_omeroembed'),
+        get_string('allowguests_desc', 'local_omeroembed'),
+        0
+    ));
+
     // OMERO service-account credentials moved from here to teacher-owned,
     // encrypted-at-rest rows each teacher manages themselves via
     // mysubjects.php (see db/install.xml's own comment on

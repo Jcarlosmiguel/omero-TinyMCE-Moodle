@@ -918,7 +918,7 @@
         // back separately over postMessage instead, once we signal we're
         // ready to receive it.
         window.addEventListener('message', function(event) {
-            if (event.origin !== window.location.origin) {
+            if (event.origin !== window.location.origin || event.source !== window.parent) {
                 return;
             }
             if (!event.data || event.data.type !== 'omero-embed-existing-writeup') {

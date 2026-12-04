@@ -910,7 +910,7 @@ if ($hasslide) {
     // A plain inline <script type="application/json"> tag, printed here as part of
     // the ordinary page content, is guaranteed to appear before the footer-injected
     // author.js tag regardless of Moodle's own JS section ordering.
-    echo html_writer::tag('script', json_encode($jsconfig), [
+    echo html_writer::tag('script', json_encode($jsconfig, JSON_HEX_TAG | JSON_HEX_AMP), [
         'type' => 'application/json', 'id' => 'omero-embed-config',
     ]);
 

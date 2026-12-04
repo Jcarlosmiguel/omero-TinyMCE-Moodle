@@ -244,12 +244,68 @@ final class subject_grants_test extends \advanced_testcase {
         $this->assertNull(subject_repository::verify_token(\core\encryption::encrypt('{"hello":"world"}')));
         // Sealed correctly, naming an owner who does not own that connection.
         $this->assertNull(subject_repository::verify_token(\core\encryption::encrypt(json_encode([
+            'k' => subject_repository::TOKEN_KIND,
             's' => $this->subjectid, 'o' => $this->owner->id + 1, 'c' => $this->taught->id, 't' => time(),
+        ]))));
+        // Sealed correctly and true in every detail, but not marked as a
+        // token - what anything else sealed with the site key would look like.
+        $this->assertNull(subject_repository::verify_token(\core\encryption::encrypt(json_encode([
+            's' => $this->subjectid, 'o' => (int) $this->owner->id, 'c' => (int) $this->taught->id, 't' => time(),
         ]))));
 
         // The connection has been deleted since the backup was made.
         subject_repository::delete($this->subjectid, $this->owner->id);
         $this->assertNull(subject_repository::verify_token($token));
+    }
+
+    /**
+     * A token stops working when the connection is removed from the course
+     * the backup was made from, works again if it is allowed again, and is
+     * still honoured once that course has been deleted.
+     */
+    public function test_token_follows_the_source_course(): void {
+        global $DB;
+
+        subject_repository::record_owner_use($this->subjectid, $this->owner->id, $this->taught->id);
+        $token = subject_repository::issue_token($this->subjectid, $this->taught->id);
+        $grantid = (int) $DB->get_field('local_omeroembed_subject_grants', 'id', ['subjectid' => $this->subjectid]);
+
+        subject_repository::set_grant_revoked($grantid, $this->owner->id, true);
+        $this->assertNull(subject_repository::verify_token($token));
+        subject_repository::set_grant_revoked($grantid, $this->owner->id, false);
+        $this->assertNotNull(subject_repository::verify_token($token));
+
+        // The plugin's own course-deleted observer reports what it removed.
+        $this->expectOutputRegex('/purged/');
+        delete_course($this->taught, false);
+        $this->assertNotNull(subject_repository::verify_token($token));
+    }
+
+    /**
+     * An embed address a student wrote is not a teacher's embed: the scan
+     * of existing content must not record anything from it.
+     */
+    public function test_existing_use_scan_ignores_student_text(): void {
+        global $DB;
+
+        $generator = $this->getDataGenerator();
+        $student = $generator->create_and_enrol($this->taught, 'student');
+        $address = '/local/omeroembed/proxy.php/' . $this->taught->id . '/' . $this->subjectid . '?images=1';
+        $forum = $generator->create_module('forum', ['course' => $this->taught->id]);
+        $forumgenerator = $generator->get_plugin_generator('mod_forum');
+        $discussion = $forumgenerator->create_discussion([
+            'course' => $this->taught->id, 'forum' => $forum->id, 'userid' => $student->id, 'message' => $address,
+        ]);
+        $DB->set_field('user', 'description', $address, ['id' => $student->id]);
+
+        $report = (new existing_use_scanner())->run();
+        $this->assertSame(0, $report['recorded']);
+        $this->assertSame(0, $DB->count_records('local_omeroembed_subject_grants'));
+
+        // The same address posted by the course's teacher does count.
+        $forumgenerator->create_post(['discussion' => $discussion->id, 'userid' => $this->owner->id, 'message' => $address]);
+        $report = (new existing_use_scanner())->run();
+        $this->assertSame(1, $report['recorded']);
     }
 
     /**

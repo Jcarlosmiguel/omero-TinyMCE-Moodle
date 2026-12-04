@@ -763,7 +763,7 @@
         // js/author.js's own writeup-text handoff already establishes for
         // an analogous problem.
         window.addEventListener('message', function(event) {
-            if (event.origin !== window.location.origin) {
+            if (event.origin !== window.location.origin || event.source !== window.parent) {
                 return;
             }
             if (!event.data || event.data.type !== 'omero-hotspot-load-geometry') {

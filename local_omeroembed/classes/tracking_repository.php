@@ -36,6 +36,18 @@ class tracking_repository {
     /** @var int Hard cap on how many samples heatmap.php ever renders/fetches in one go. */
     const MAX_SAMPLES = 5000;
 
+    /** @var int Largest x or y (image pixels, either sign) a sample may carry. */
+    const MAX_COORDINATE = 10000000;
+
+    /** @var int Largest zoom percentage a sample may carry. */
+    const MAX_ZOOMPERCENT = 100000;
+
+    /** @var int Seconds that must pass between two samples from one user for one embed. */
+    const MIN_SAMPLE_INTERVAL = 2;
+
+    /** @var int Longest gather window a teacher can set, in minutes (30 days). */
+    const MAX_GATHERMINUTES = 43200;
+
     /**
      * Confirms $embedid actually belongs to $courseid before any caller
      * proceeds to read/write/delete its tracking data.
@@ -177,12 +189,13 @@ class tracking_repository {
      * shouldn't offer to download or delete nothing).
      *
      * @param string $embedid
+     * @param int|null $courseid Also require the rows to belong to this course - see for_course().
      * @return int
      */
-    public static function count_samples(string $embedid): int {
+    public static function count_samples(string $embedid, ?int $courseid = null): int {
         global $DB;
 
-        return $DB->count_records('local_omeroembed_view_samples', ['embedid' => $embedid]);
+        return $DB->count_records('local_omeroembed_view_samples', self::for_course($embedid, $courseid));
     }
 
     /**
@@ -193,14 +206,15 @@ class tracking_repository {
      * point of view - see heatmap.php's delete form, the only caller.
      *
      * @param string $embedid
+     * @param int|null $courseid Also require the rows to belong to this course - see for_course().
      * @return int The number of sample rows deleted.
      */
-    public static function delete_samples(string $embedid): int {
+    public static function delete_samples(string $embedid, ?int $courseid = null): int {
         global $DB;
 
-        $count = $DB->count_records('local_omeroembed_view_samples', ['embedid' => $embedid]);
-        $DB->delete_records('local_omeroembed_view_samples', ['embedid' => $embedid]);
-        $DB->set_field('local_omeroembed_embed_tracking', 'enabled', 0, ['embedid' => $embedid]);
+        $count = $DB->count_records('local_omeroembed_view_samples', self::for_course($embedid, $courseid));
+        $DB->delete_records('local_omeroembed_view_samples', self::for_course($embedid, $courseid));
+        $DB->set_field('local_omeroembed_embed_tracking', 'enabled', 0, self::for_course($embedid, $courseid));
         return $count;
     }
 
@@ -221,8 +235,8 @@ class tracking_repository {
         global $DB;
 
         $settings = self::get_settings($embedid);
-        $count = $DB->count_records('local_omeroembed_view_samples', ['embedid' => $embedid]);
-        $DB->delete_records('local_omeroembed_view_samples', ['embedid' => $embedid]);
+        $count = $DB->count_records('local_omeroembed_view_samples', self::for_course($embedid, $courseid));
+        $DB->delete_records('local_omeroembed_view_samples', self::for_course($embedid, $courseid));
         self::set_settings($courseid, $embedid, true, $settings['gatherminutes'], '');
         return ['deleted' => $count, 'gatherminutes' => $settings['gatherminutes']];
     }
@@ -236,14 +250,15 @@ class tracking_repository {
      * single pass.
      *
      * @param string $embedid
+     * @param int|null $courseid Also require the rows to belong to this course - see for_course().
      * @return array Rows as stdClass (userid, x, y, zoompercent, timecreated).
      */
-    public static function get_all_samples_for_export(string $embedid): array {
+    public static function get_all_samples_for_export(string $embedid, ?int $courseid = null): array {
         global $DB;
 
         return array_values($DB->get_records(
             'local_omeroembed_view_samples',
-            ['embedid' => $embedid],
+            self::for_course($embedid, $courseid),
             'userid ASC, timecreated ASC',
             'id, userid, x, y, zoompercent, timecreated'
         ));
@@ -287,6 +302,127 @@ class tracking_repository {
             return false;
         }
         return $record->trackinguntil > time();
+    }
+
+    /**
+     * The conditions that select one embed's rows - and, when a course is
+     * given, only the ones recorded for that course.
+     *
+     * SECURITY: every page that reads or deletes heatmap data now passes
+     * its course. verify_course() alone was not enough: it deliberately
+     * lets through an embed with no tracking row, and the nightly cleanup
+     * removes that row for an embed that is no longer in any content while
+     * its samples and frames stay until the retention period ends. In
+     * that window, anyone who could view heatmaps in any course could
+     * read them by supplying the embed's id. Found by the December 2026
+     * audit.
+     *
+     * @param string $embedid
+     * @param int|null $courseid
+     * @return array
+     */
+    public static function for_course(string $embedid, ?int $courseid): array {
+        $conditions = ['embedid' => $embedid];
+        if ($courseid !== null) {
+            $conditions['courseid'] = $courseid;
+        }
+        return $conditions;
+    }
+
+    /**
+     * Rebuilds the address of an embed's viewer from one supplied in a
+     * request, keeping only what a genuine one contains: this site's own
+     * proxy.php, the course it is being stored for, a connection name, and
+     * the images / dataset / browsable choices. Anything else - another
+     * site, another course, extra parameters - is dropped or refused.
+     *
+     * SECURITY: heatmap.php stores this value and later uses it as the
+     * source of an iframe. Checking only that it started with the right
+     * prefix (the rule before the December 2026 audit) let extra
+     * parameters and another course's id through.
+     *
+     * @param string $url
+     * @param int $courseid
+     * @return string|null The rebuilt address, or null if $url is not one.
+     */
+    public static function canonical_sourceurl(string $url, int $courseid): ?string {
+        $prefix = (new \moodle_url('/local/omeroembed/proxy.php'))->out(false) . '/';
+        if (!str_starts_with($url, $prefix)) {
+            return null;
+        }
+        $rest = substr($url, strlen($prefix));
+        if (!preg_match('#^(\d+)/([A-Za-z0-9_-]+)(?:\?(.*))?$#s', $rest, $m) || (int) $m[1] !== $courseid) {
+            return null;
+        }
+        $query = [];
+        parse_str(str_replace('&amp;', '&', $m[3] ?? ''), $query);
+        $params = [];
+        $images = clean_param((string) ($query['images'] ?? ''), PARAM_SEQUENCE);
+        if ($images !== '') {
+            $params['images'] = $images;
+        }
+        $dataset = clean_param((string) ($query['dataset'] ?? ''), PARAM_INT);
+        if ($dataset > 0) {
+            $params['dataset'] = $dataset;
+        }
+        if (!$params) {
+            return null;
+        }
+        if (!empty($query['browsable'])) {
+            $params['browsable'] = 1;
+        }
+        return $prefix . $courseid . '/' . $m[2] . '?' . http_build_query($params, '', '&');
+    }
+
+    /**
+     * Whether a tracking row exists for this embed in this course. Unlike
+     * verify_course(), an embed nobody has set up yet does not pass: there
+     * is nothing to record a sample against.
+     *
+     * @param string $embedid
+     * @param int $courseid
+     * @return bool
+     */
+    public static function belongs_to_course(string $embedid, int $courseid): bool {
+        global $DB;
+
+        return $DB->record_exists('local_omeroembed_embed_tracking', ['embedid' => $embedid, 'courseid' => $courseid]);
+    }
+
+    /**
+     * Whether a viewport sample's numbers are usable: finite, and inside
+     * the range any real slide and zoom level could produce.
+     *
+     * @param float $x
+     * @param float $y
+     * @param float $zoompercent
+     * @return bool
+     */
+    public static function is_valid_sample(float $x, float $y, float $zoompercent): bool {
+        foreach ([$x, $y] as $value) {
+            if (!is_finite($value) || abs($value) > self::MAX_COORDINATE) {
+                return false;
+            }
+        }
+        return is_finite($zoompercent) && $zoompercent > 0 && $zoompercent <= self::MAX_ZOOMPERCENT;
+    }
+
+    /**
+     * Whether this user already has a sample for this embed within the
+     * last MIN_SAMPLE_INTERVAL seconds.
+     *
+     * @param string $embedid
+     * @param int $userid
+     * @return bool
+     */
+    public static function sampled_recently(string $embedid, int $userid): bool {
+        global $DB;
+
+        return $DB->record_exists_select(
+            'local_omeroembed_view_samples',
+            'embedid = :embedid AND userid = :userid AND timecreated > :since',
+            ['embedid' => $embedid, 'userid' => $userid, 'since' => time() - self::MIN_SAMPLE_INTERVAL]
+        );
     }
 
     /**
@@ -334,14 +470,15 @@ class tracking_repository {
      * returning an unbounded, potentially huge result set.
      *
      * @param string $embedid
+     * @param int|null $courseid Also require the rows to belong to this course - see for_course().
      * @return array Rows as stdClass (id, x, y, zoompercent, timecreated).
      */
-    public static function get_samples(string $embedid): array {
+    public static function get_samples(string $embedid, ?int $courseid = null): array {
         global $DB;
 
         return array_values($DB->get_records(
             'local_omeroembed_view_samples',
-            ['embedid' => $embedid],
+            self::for_course($embedid, $courseid),
             'timecreated DESC',
             'id, x, y, zoompercent, timecreated',
             0,

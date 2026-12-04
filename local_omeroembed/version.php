@@ -606,10 +606,48 @@ defined('MOODLE_INTERNAL') || die();
 // Stop, Delete, Start - and without the last step every sample was
 // refused. Stop and Delete are unchanged, so an embed someone has
 // finished with still ends up switched off.
-$plugin->version   = 2026120401;
+// 2026120402 (1.10.0): security hardening from a full audit of every
+// web-reachable file and of backup and restore. No change to the database.
+// One new admin setting, allowguests (off).
+// - proxy.php: a path with an encoded character before its "?" is refused
+// ("/static/%2e%2e/..." reached OMERO unchanged and escaped the four
+// allowed prefixes); every response carries nosniff, a response with no
+// type is no longer sent as HTML, and any HTML/XML/SVG document other
+// than the viewer page itself is sandboxed; an off-site redirect from
+// OMERO is refused before any header is sent and its address is no
+// longer shown to the viewer.
+// - proxy.php and ajax.php: guests and signed-in users who are not
+// enrolled are refused, where a course has guest access switched on
+// (classes/course_access.php), unless allowguests is set. Behaviour
+// change for sites that relied on guest access.
+// - ajax.php: viewport samples must be for an embed set up in the named
+// course, be finite and in range, come from an enrolled user, and are
+// limited to one per user per embed every two seconds; annotations have
+// limits on count, polygon size and note length and must be finite (a
+// rotation of "1e999" used to blank the stored shape); logged hotspot
+// attempts are capped per user.
+// - Heatmap data (samples, frames, export, video, delete) is read by embed
+// AND course: once the nightly cleanup had removed an embed's tracking
+// row, its remaining data could be read from any course. The stored
+// viewer address is rebuilt from its parts. The gather window has a
+// maximum of 30 days and frames are capped at 300 per embed.
+// - The nightly cleanup also looks for an embed in section summaries,
+// questions and every text field of an activity, so tracking of such an
+// embed is no longer switched off overnight.
+// - Backup authorisations: honoured only while the connection is still in
+// use in the course the backup came from (if that course still exists),
+// and marked as authorisations. Backups made with 1.8.0 to 1.9.1 carry
+// the older form and restore like a backup with no authorisation.
+// - Restore: every row read from a backup is validated like a web request;
+// tracking always comes back switched off; heatmap data is not restored
+// under an embed that belongs to another course.
+// - The scan of existing content (upgrade step 2026120400 and the CLI
+// script) no longer counts text written by students.
+// - Privacy registry: three staff-attribution fields declared.
+$plugin->version   = 2026120402;
 $plugin->requires  = 2024100100;         // Requires this Moodle version (4.5+).
 $plugin->component = 'local_omeroembed'; // Full name of the plugin (used for diagnostics).
-$plugin->release   = '1.9.1';
+$plugin->release   = '1.10.0';
 $plugin->maturity  = MATURITY_STABLE;
 // Supported must be a strict [min, max] pair (core validates count()==2
 // in lib/classes/plugininfo/base.php - anything else throws a

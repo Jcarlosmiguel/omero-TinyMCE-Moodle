@@ -37,6 +37,9 @@ namespace local_omeroembed;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class hotspot_multi_repository {
+    /** @var int Most attempts logged for one user on one embed. */
+    const MAX_ATTEMPTS_PER_USER = 500;
+
     /** @var int Defensive backstop against a malformed/hostile payload writing an unbounded JSON blob - not a real region-count limit (there is none), see save()'s own docblock. */
     const MAX_REGIONS = 500;
 
@@ -266,6 +269,13 @@ class hotspot_multi_repository {
         bool $correct
     ): void {
         global $DB;
+
+        // Stops one user filling the table from a script: the answer is
+        // still given, it is just no longer logged after this many tries.
+        $sofar = $DB->count_records('local_omeroembed_hotspot_multi_attempts', ['embedid' => $embedid, 'userid' => $userid]);
+        if ($sofar >= self::MAX_ATTEMPTS_PER_USER) {
+            return;
+        }
 
         $DB->insert_record('local_omeroembed_hotspot_multi_attempts', (object) [
             'courseid' => $courseid,

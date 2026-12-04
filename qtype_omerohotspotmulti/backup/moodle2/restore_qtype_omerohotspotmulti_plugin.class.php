@@ -90,6 +90,8 @@ class restore_qtype_omerohotspotmulti_plugin extends restore_qtype_plugin {
                     (is_array($decodedregions) ? $droppedcount : 'unreadable geometry') .
                     ' - redraw any missing regions before use', backup::LOG_WARNING);
             }
+            // Same limit as the standalone multi-region activity.
+            $cleanregions = array_slice($cleanregions, 0, 500);
             $data->geometry = json_encode($cleanregions);
 
             // Same "absent in older backups, left alone" handling as
@@ -108,6 +110,14 @@ class restore_qtype_omerohotspotmulti_plugin extends restore_qtype_plugin {
             // Never taken from the backup (it is not in one): a restored
             // subjectid is unproven until after_restore_question() finds
             // a valid local_omeroembed token for it.
+            // The ids are plain values in the backup file: kept only in the
+            // form this plugin itself stores them, so an edited file cannot
+            // make the restore fail part-way.
+            $data->subjectid = clean_param($data->subjectid ?? 0, PARAM_INT);
+            foreach (['imageid', 'datasetid'] as $field) {
+                $value = clean_param((string) ($data->$field ?? ''), PARAM_SEQUENCE);
+                $data->$field = strlen($value) <= 32 ? $value : '';
+            }
             $data->subjectverified = 0;
             $newitemid = $DB->insert_record('qtype_omerohotspotmulti_options', $data);
             $this->set_mapping('qtype_omerohotspotmulti_options', $oldid, $newitemid);

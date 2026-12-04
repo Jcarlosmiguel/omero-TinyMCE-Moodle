@@ -51,6 +51,28 @@ class existing_use_scanner {
         'files|message|notifications$|question_attempt|grade_|stats_|tool_recyclebin|' .
         'local_omeroembed_(view_samples|annotations|heatmap_frames|hotspot|subject))/';
 
+    /**
+     * Tables whose text is written by students as much as by teachers:
+     * profiles, submissions, comments, blog and chat entries, database and
+     * wiki entries, workshop and feedback answers.
+     *
+     * SECURITY: never scanned. An address typed into one of these by a
+     * student is not a teacher's embed, and counting it would let a
+     * student have a connection recorded for their course just by writing
+     * its address somewhere before the scan runs. Found by the December
+     * 2026 audit.
+     */
+    private const USER_WRITTEN = '/^(user$|user_|post$|comments$|notes$|assignsubmission_|assignfeedback_|assign_|chat_|' .
+        'data_content|wiki_|workshop_|feedback_value|quiz_attempts|lesson_attempts|lesson_branch|choice_answers|' .
+        'survey_|h5pactivity_attempts|scorm_scoes_|question_response|block_recent|badge_|competency_|customfield_data)/';
+
+    /**
+     * Tables written by teachers and students alike, where each row names
+     * its author: a row counts only if its author can add content to the
+     * course the address names. Table name => author column.
+     */
+    private const AUTHORED = ['forum_posts' => 'userid', 'glossary_entries' => 'userid'];
+
     /** @var array (courseid, subject segment) pairs found, keyed "courseid/segment". */
     private $pairs = [];
 
@@ -83,7 +105,20 @@ class existing_use_scanner {
     }
 
     /**
-     * Every embed URL in every text column on the site.
+     * Whether a user can add content to a course - see AUTHORED.
+     *
+     * @param int $userid
+     * @param int $courseid
+     * @return bool
+     */
+    private static function can_author(int $userid, int $courseid): bool {
+        $context = \context_course::instance($courseid, IGNORE_MISSING);
+        return $context && $userid > 0 && has_capability(subject_repository::OWNER_CAPABILITY, $context, $userid);
+    }
+
+    /**
+     * Every embed URL in every text column on the site that holds content
+     * a teacher wrote - see USER_WRITTEN and AUTHORED.
      *
      * @return void
      */
@@ -95,9 +130,10 @@ class existing_use_scanner {
         // a few modules store content in.
         $pattern = '#local\\\\?/omeroembed\\\\?/proxy\.php\\\\?/(\d+)\\\\?/([^/?\#"\'&\s<>\\\\]+)#';
         foreach ($DB->get_tables(false) as $table) {
-            if (preg_match(self::SKIP, $table)) {
+            if (preg_match(self::SKIP, $table) || preg_match(self::USER_WRITTEN, $table)) {
                 continue;
             }
+            $authorcolumn = self::AUTHORED[$table] ?? null;
             foreach ($DB->get_columns($table) as $name => $column) {
                 if ($column->meta_type !== 'X') {
                     continue;
@@ -107,11 +143,14 @@ class existing_use_scanner {
                     $DB->sql_like($name, ':a', false, false) . ' OR ' . $DB->sql_like($name, ':b', false, false),
                     ['a' => "%$like%", 'b' => '%' . $DB->sql_like_escape('omeroembed\\/proxy.php') . '%'],
                     '',
-                    "id, $name"
+                    $authorcolumn ? "id, $name, $authorcolumn" : "id, $name"
                 );
                 foreach ($rs as $row) {
                     if (preg_match_all($pattern, (string) $row->$name, $matches, PREG_SET_ORDER)) {
                         foreach ($matches as $match) {
+                            if ($authorcolumn && !self::can_author((int) $row->$authorcolumn, (int) $match[1])) {
+                                continue;
+                            }
                             $segment = rawurldecode($match[2]);
                             $this->pairs[$match[1] . '/' . $segment] = [(int) $match[1], $segment];
                         }

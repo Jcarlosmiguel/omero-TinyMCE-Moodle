@@ -56,7 +56,7 @@ tracking_repository::verify_course($embedid, $courseid);
 // write_close() comment.
 \core\session\manager::write_close();
 
-$samples = tracking_repository::get_all_samples_for_export($embedid);
+$samples = tracking_repository::get_all_samples_for_export($embedid, $courseid);
 
 // Rows already arrive ordered by userid, timecreated (see
 // get_all_samples_for_export()) - a single pass assigns "Student N" the

@@ -177,6 +177,9 @@ class subject_repository {
         $DB->delete_records_select('local_omeroembed_subjects', "userid $usersql", $userparams);
     }
 
+    /** @var string Marks a sealed payload as a backup authorisation - see verify_token(). */
+    const TOKEN_KIND = 'subjectauth';
+
     /** @var string Grant created from a token carried in a course backup. */
     const ORIGIN_RESTORE = 'restore';
 
@@ -493,6 +496,7 @@ class subject_repository {
         }
         $ownerid = $DB->get_field('local_omeroembed_subjects', 'userid', ['id' => $subjectid]);
         return \core\encryption::encrypt(json_encode([
+            'k' => self::TOKEN_KIND,
             's' => $subjectid,
             'o' => (int) $ownerid,
             'c' => $courseid,
@@ -502,7 +506,9 @@ class subject_repository {
 
     /**
      * Checks a token issue_token() produced. Accepted only if it opens with
-     * this site's key and the subject still exists with the same owner.
+     * this site's key, is a token and nothing else, the subject still exists
+     * with the same owner, and the connection is still in use in the course
+     * the backup was made from (if that course still exists).
      *
      * @param string|null $token
      * @return array{subjectid: int, sourcecourseid: int}|null
@@ -519,6 +525,33 @@ class subject_repository {
             return null;
         }
         if (!is_array($payload) || !isset($payload['s'], $payload['o'], $payload['c'])) {
+            return null;
+        }
+        // The same site key seals stored OMERO passwords, so a token has to
+        // say what it is: nothing else this site has ever sealed can be
+        // passed off as one.
+        if (($payload['k'] ?? null) !== self::TOKEN_KIND) {
+            return null;
+        }
+        // SECURITY: a token is only as good as the permission it was issued
+        // from. While the course it came from still exists, the connection
+        // must still be in use there. Otherwise one backup, kept by anyone
+        // who could back that course up, went on authorising the connection
+        // in new courses after its owner had removed it from that one, or
+        // after that person had left it. (When the source course has been
+        // deleted there is nothing left to check or to remove, and the
+        // backup of it is honoured: restoring a deleted course is the
+        // ordinary reason to keep a backup.) Found by the December 2026
+        // audit.
+        $sourcecourseid = (int) $payload['c'];
+        if (
+            $DB->record_exists('course', ['id' => $sourcecourseid])
+                && !$DB->record_exists('local_omeroembed_subject_grants', [
+                    'subjectid' => (int) $payload['s'],
+                    'courseid' => $sourcecourseid,
+                    'revoked' => 0,
+                ])
+        ) {
             return null;
         }
         if (!$DB->record_exists('local_omeroembed_subjects', ['id' => (int) $payload['s'], 'userid' => (int) $payload['o']])) {

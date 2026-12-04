@@ -99,6 +99,14 @@ class restore_qtype_omerohotspot_plugin extends restore_qtype_plugin {
             // Never taken from the backup (it is not in one): a restored
             // subjectid is unproven until after_restore_question() finds
             // a valid local_omeroembed token for it.
+            // The ids are plain values in the backup file: kept only in the
+            // form this plugin itself stores them, so an edited file cannot
+            // make the restore fail part-way.
+            $data->subjectid = clean_param($data->subjectid ?? 0, PARAM_INT);
+            foreach (['imageid', 'datasetid'] as $field) {
+                $value = clean_param((string) ($data->$field ?? ''), PARAM_SEQUENCE);
+                $data->$field = strlen($value) <= 32 ? $value : '';
+            }
             $data->subjectverified = 0;
             $newitemid = $DB->insert_record('qtype_omerohotspot_options', $data);
             $this->set_mapping('qtype_omerohotspot_options', $oldid, $newitemid);

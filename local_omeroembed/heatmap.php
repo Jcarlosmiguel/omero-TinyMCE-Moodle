@@ -104,11 +104,14 @@ $settings = tracking_repository::get_settings($embedid);
 // before this fix: an embedid the site had never seen before + an
 // external sourceurl, opened by anyone with :viewheatmap, planted a
 // phishing iframe permanently on this page.
-$proxybaseprefix = (new moodle_url('/local/omeroembed/proxy.php'))->out(false);
-if (
-    $settings['sourceurl'] === '' && $sourceurlparam !== '' && confirm_sesskey()
-        && str_starts_with($sourceurlparam, $proxybaseprefix)
-) {
+// Since the December 2026 audit the address is also rebuilt from its own
+// parts (see tracking_repository::canonical_sourceurl()) rather than stored
+// as received: it has to be this course's own proxy.php address and can
+// carry nothing but the images / dataset / browsable choices.
+$sourceurlparam = $sourceurlparam === ''
+    ? ''
+    : (string) tracking_repository::canonical_sourceurl($sourceurlparam, $courseid);
+if ($settings['sourceurl'] === '' && $sourceurlparam !== '' && confirm_sesskey()) {
     // First-ever visit for this embed - seed sourceurl so the page has
     // something to build an iframe from, but deliberately leave tracking
     // switched off until the teacher explicitly starts it below, same
@@ -122,7 +125,7 @@ if (
 if ($savetracking && confirm_sesskey()) {
     $enabled = (bool) optional_param('enabled', 0, PARAM_BOOL);
     $gatherminutes = optional_param('gatherminutes', tracking_repository::DEFAULT_GATHERMINUTES, PARAM_INT);
-    if ($gatherminutes < 1) {
+    if ($gatherminutes < 1 || $gatherminutes > tracking_repository::MAX_GATHERMINUTES) {
         throw new \moodle_exception('invalidgatherminutes', 'local_omeroembed', '', $gatherminutes);
     }
     // A freshly-arrived sourceurl (teacher re-generated the embed with a
@@ -131,9 +134,7 @@ if ($savetracking && confirm_sesskey()) {
     // otherwise just keep what's there. SECURITY: same str_starts_with()
     // origin check as the first-visit branch above, for the same reason -
     // PARAM_URL alone doesn't restrict this to the site's own proxy.php.
-    $sourceurl = ($sourceurlparam !== '' && str_starts_with($sourceurlparam, $proxybaseprefix))
-        ? $sourceurlparam
-        : $settings['sourceurl'];
+    $sourceurl = $sourceurlparam !== '' ? $sourceurlparam : $settings['sourceurl'];
 
     tracking_repository::set_settings($courseid, $embedid, $enabled, $gatherminutes, $sourceurl);
     $message = $enabled ? get_string('trackingstarted', 'local_omeroembed') : get_string('trackingstopped', 'local_omeroembed');
@@ -183,7 +184,7 @@ if ($delete && $confirm && confirm_sesskey()) {
     // why) - confirmed with the user, so a forgotten still-enabled embed
     // doesn't quietly start gathering fresh data again right after being
     // cleared.
-    $deletedcount = tracking_repository::delete_samples($embedid);
+    $deletedcount = tracking_repository::delete_samples($embedid, $courseid);
     redirect(
         $pageurl,
         get_string('datadeleted', 'local_omeroembed', $deletedcount),
@@ -322,6 +323,7 @@ if ($currentlytracking) {
             // multiple of it (e.g. 70), which is a real value a teacher
             // might legitimately want to type directly.
             'type' => 'number', 'name' => 'gatherminutes', 'min' => '30', 'step' => '1',
+            'max' => (string) tracking_repository::MAX_GATHERMINUTES,
             'value' => max(30, $settings['gatherminutes']),
             'class' => 'form-control', 'style' => 'width:6em; display:inline-block;',
         ]));
@@ -344,7 +346,11 @@ echo html_writer::end_div();
 // iframe src, never stored as part of it - so it has to be added back
 // here explicitly, or inject_heatmap_view_script() would see an empty
 // embedid and the resulting page would have nothing to query samples for.
-$heatmapsrcurl = new moodle_url($settings['sourceurl']);
+// Rebuilt from its parts where it can be (always, for anything stored
+// since the December 2026 audit) - see canonical_sourceurl()'s own docblock.
+$heatmapsrcurl = new moodle_url(
+    tracking_repository::canonical_sourceurl($settings['sourceurl'], $courseid) ?? $settings['sourceurl']
+);
 $heatmapsrcurl->param('heatmap', 1);
 $heatmapsrcurl->param('embedid', $embedid);
 
@@ -382,8 +388,8 @@ echo html_writer::tag('iframe', '', [
 // click it yet.
 echo html_writer::start_div('', ['style' => 'display:flex; gap:0.75rem; margin-top:1rem; max-width:1000px; flex-wrap:wrap;']);
 
-$samplecount = tracking_repository::count_samples($embedid);
-$framecount = heatmap_frame_repository::count_frames_for_embed($embedid);
+$samplecount = tracking_repository::count_samples($embedid, $courseid);
+$framecount = heatmap_frame_repository::count_frames_for_embed($embedid, $courseid);
 $sessionended = !$currentlytracking;
 
 $enddisabled = ['class' => 'btn btn-secondary disabled', 'aria-disabled' => 'true', 'tabindex' => '-1',
