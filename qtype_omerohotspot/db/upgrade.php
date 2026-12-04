@@ -46,5 +46,35 @@ function xmldb_qtype_omerohotspot_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026092600, 'qtype', 'omerohotspot');
     }
 
+    if ($oldversion < 2026120300) {
+        // Whether subjectid was chosen by the connection's own owner - see
+        // db/install.xml's own COMMENT on this field.
+        $table = new xmldb_table('qtype_omerohotspot_options');
+        $field = new xmldb_field('subjectverified', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0', 'openingview');
+
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+
+        // Questions saved before this field existed: verified only where
+        // the connection's owner is the person who created or last edited
+        // the question. Anything else stays unverified and simply keeps
+        // today's behaviour (the owner must teach the course) until it is
+        // next saved.
+        $rs = $DB->get_recordset_sql(
+            "SELECT o.id
+               FROM {qtype_omerohotspot_options} o
+               JOIN {question} q ON q.id = o.questionid
+               JOIN {local_omeroembed_subjects} s ON s.id = o.subjectid
+              WHERE s.userid = q.createdby OR s.userid = q.modifiedby"
+        );
+        foreach ($rs as $row) {
+            $DB->set_field('qtype_omerohotspot_options', 'subjectverified', 1, ['id' => $row->id]);
+        }
+        $rs->close();
+
+        upgrade_plugin_savepoint(true, 2026120300, 'qtype', 'omerohotspot');
+    }
+
     return true;
 }

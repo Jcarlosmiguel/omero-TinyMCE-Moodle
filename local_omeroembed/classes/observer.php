@@ -26,7 +26,7 @@ namespace local_omeroembed;
 class observer {
     /**
      * Purges every row this plugin holds for a deleted course, across all
-     * eight of its own tables - unlike an individual embed being abandoned
+     * nine of its own course-scoped tables - unlike an individual embed being abandoned
      * (see classes/task/purge_orphaned_embed_tracking.php's own docblock
      * for why that case can't be handled this cleanly), a whole course
      * being deleted is unambiguous: nothing scoped to that courseid should
@@ -53,6 +53,7 @@ class observer {
             'local_omeroembed_hotspot_attempts',
             'local_omeroembed_hotspot_multi',
             'local_omeroembed_hotspot_multi_attempts',
+            'local_omeroembed_subject_grants',
         ];
 
         $total = 0;

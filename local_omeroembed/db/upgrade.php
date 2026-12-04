@@ -335,5 +335,32 @@ function xmldb_local_omeroembed_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026080306, 'local', 'omeroembed');
     }
 
+    if ($oldversion < 2026120300) {
+        // Courses a subject may be used in without its owner teaching
+        // there - see db/install.xml's own COMMENT on this table.
+        $table = new xmldb_table('local_omeroembed_subject_grants');
+        $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
+        $table->add_field('subjectid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('courseid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('origin', XMLDB_TYPE_CHAR, '16', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('sourcecourseid', XMLDB_TYPE_INTEGER, '10', null, null, null, null);
+        $table->add_field('grantedby', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('revoked', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('timecreated', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+
+        $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+        $table->add_key('subjectid', XMLDB_KEY_FOREIGN, ['subjectid'], 'local_omeroembed_subjects', ['id']);
+        $table->add_key('courseid', XMLDB_KEY_FOREIGN, ['courseid'], 'course', ['id']);
+        $table->add_key('grantedby', XMLDB_KEY_FOREIGN, ['grantedby'], 'user', ['id']);
+
+        $table->add_index('subjectid-courseid', XMLDB_INDEX_UNIQUE, ['subjectid', 'courseid']);
+
+        if (!$dbman->table_exists($table)) {
+            $dbman->create_table($table);
+        }
+
+        upgrade_plugin_savepoint(true, 2026120300, 'local', 'omeroembed');
+    }
+
     return true;
 }

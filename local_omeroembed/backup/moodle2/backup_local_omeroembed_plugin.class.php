@@ -39,6 +39,56 @@
  * backup setting, same as core's own per-activity userinfo gating.
  */
 class backup_local_omeroembed_plugin extends backup_local_plugin {
+    /** @var array Tokens already issued in this request, by course id - one set serves every activity. */
+    private static $tokens = [];
+
+    /**
+     * What lets an embed keep working after this backup is restored into a
+     * course its connection's owner does not teach: one sealed token per
+     * connection usable in this course right now - see
+     * subject_repository::issue_token(). Carries no credentials, and only
+     * this site can open it.
+     *
+     * @return backup_nested_element
+     */
+    private function authorisations_element(): backup_nested_element {
+        $courseid = (int) $this->task->get_courseid();
+        if (!isset(self::$tokens[$courseid])) {
+            self::$tokens[$courseid] = [];
+            foreach (\local_omeroembed\subject_repository::get_usable_in_course($courseid) as $subjectid) {
+                $token = \local_omeroembed\subject_repository::issue_token($subjectid, $courseid);
+                if ($token !== null) {
+                    self::$tokens[$courseid][] = (object) ['id' => $subjectid, 'token' => $token];
+                }
+            }
+        }
+
+        $authorisations = new backup_nested_element('subject_authorisations');
+        $authorisation = new backup_nested_element('subject_authorisation', ['id'], ['token']);
+        $authorisations->add_child($authorisation);
+        $authorisation->set_source_array(self::$tokens[$courseid]);
+        return $authorisations;
+    }
+
+    /**
+     * Attaches the connection authorisations to every activity as well as
+     * to the course (below). The course element is only read back by a
+     * restore that brings the course itself; Import, and merging into an
+     * existing course, restore activities only - and those are exactly the
+     * cases where content most often lands in someone else's course.
+     *
+     * @return backup_plugin_element
+     */
+    protected function define_module_plugin_structure() {
+        $plugin = $this->get_plugin_element();
+
+        $pluginwrapper = new backup_nested_element($this->get_recommended_name());
+        $plugin->add_child($pluginwrapper);
+        $pluginwrapper->add_child($this->authorisations_element());
+
+        return $plugin;
+    }
+
     /**
      * Returns the local_omeroembed information to attach to the course element.
      *
@@ -83,6 +133,8 @@ class backup_local_omeroembed_plugin extends backup_local_plugin {
         $hotspotmultis->add_child($hotspotmulti);
         $hotspotmulti->set_source_table('local_omeroembed_hotspot_multi', ['courseid' => backup::VAR_COURSEID]);
         $hotspotmulti->annotate_ids('user', 'createdby');
+
+        $pluginwrapper->add_child($this->authorisations_element());
 
         // The 4 personal-data tables below are only attached to the tree at
         // all when the "Include enrolled users" backup setting is on -

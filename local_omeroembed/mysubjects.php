@@ -39,6 +39,8 @@ $edit = optional_param('edit', 0, PARAM_INT);
 $save = optional_param('save', false, PARAM_BOOL);
 $delete = optional_param('delete', 0, PARAM_INT);
 $confirm = optional_param('confirm', 0, PARAM_INT);
+$revokegrant = optional_param('revokegrant', 0, PARAM_INT);
+$allowgrant = optional_param('allowgrant', 0, PARAM_INT);
 
 $course = get_course($courseid);
 $context = context_course::instance($courseid);
@@ -72,6 +74,13 @@ if ($save && confirm_sesskey()) {
         subject_repository::create($USER->id, $name, $omerousername, $omeropassword);
     }
     redirect($pageurl, get_string('subjectsaved', 'local_omeroembed'), null, \core\output\notification::NOTIFY_SUCCESS);
+}
+
+if (($revokegrant || $allowgrant) && confirm_sesskey()) {
+    // Owner-checked inside set_grant_revoked() - another teacher's grant
+    // id behaves like one that does not exist.
+    subject_repository::set_grant_revoked($revokegrant ?: $allowgrant, $USER->id, (bool) $revokegrant);
+    redirect($pageurl, get_string('grantupdated', 'local_omeroembed'), null, \core\output\notification::NOTIFY_SUCCESS);
 }
 
 if ($delete && $confirm && confirm_sesskey()) {
@@ -127,6 +136,53 @@ if ($subjects) {
     echo html_writer::table($table);
 } else {
     echo $OUTPUT->notification(get_string('nosubjectsyet', 'local_omeroembed'), 'info');
+}
+
+// Courses one of these connections is used in without this teacher
+// teaching there - carried in by a course restore or a shared hotspot
+// question, see subject_repository::grant_for_course(). Listed so that is
+// never invisible to the connection's owner, who can stop it per course.
+$grants = subject_repository::get_grants_for_user($USER->id);
+if ($grants) {
+    echo html_writer::tag('h5', get_string('grantsheading', 'local_omeroembed'));
+    echo html_writer::tag('p', get_string('grantsintro', 'local_omeroembed'), ['class' => 'text-muted']);
+    $granttable = new html_table();
+    $granttable->head = [
+        get_string('subjectnamelabel', 'local_omeroembed'),
+        get_string('course'),
+        get_string('granthow', 'local_omeroembed'),
+        get_string('grantby', 'local_omeroembed'),
+        get_string('date'),
+        '',
+    ];
+    foreach ($grants as $grant) {
+        $by = \core_user::get_user($grant->grantedby);
+        if ($grant->revoked) {
+            $action = html_writer::span(get_string('grantremoved', 'local_omeroembed'), 'text-muted') . ' ' .
+                html_writer::link(
+                    new moodle_url($pageurl, ['allowgrant' => $grant->id, 'sesskey' => sesskey()]),
+                    get_string('grantallow', 'local_omeroembed'),
+                    ['class' => 'btn btn-sm btn-secondary']
+                );
+        } else {
+            $action = html_writer::link(
+                new moodle_url($pageurl, ['revokegrant' => $grant->id, 'sesskey' => sesskey()]),
+                get_string('grantremove', 'local_omeroembed'),
+                ['class' => 'btn btn-sm btn-outline-danger']
+            );
+        }
+        $granttable->data[] = [
+            s($grant->subjectname),
+            format_string($grant->coursefullname, true, ['context' => context_course::instance($grant->courseid)]),
+            get_string('grantorigin_' . $grant->origin, 'local_omeroembed'),
+            // A shared question is authorised by whoever happens to view it
+            // first, often a student - not a meaningful "who".
+            ($by && $grant->origin === subject_repository::ORIGIN_RESTORE) ? fullname($by) : '',
+            userdate($grant->timecreated, get_string('strftimedatetimeshort', 'langconfig')),
+            $action,
+        ];
+    }
+    echo html_writer::table($granttable);
 }
 
 // Add/edit form - a plain GET-reachable page, POSTs to itself.

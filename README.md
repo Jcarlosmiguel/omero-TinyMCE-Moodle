@@ -263,9 +263,10 @@ do about each one - briefly: a stale OMERO session costs one extra request
 on self-heal rather than failing outright, new settings need a first save
 before their defaults take effect, there's no way to give a
 duplicated/re-used slide a different display name beyond OMERO's own,
-and (as of the 2026-11-25 security fix pack) a hotspot question reused
-across courses via a shared question bank needs re-saving with a local
-subject if its original author doesn't teach the new course.
+and a connection does not follow content to a different Moodle site or
+out of a backup made before `local_omeroembed` 1.8.0 (within one site,
+restored, copied, imported and question-bank-shared content keeps
+working - see ADMIN.md's "When content moves to another course").
 
 ## License
 

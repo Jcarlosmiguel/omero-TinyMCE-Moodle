@@ -105,8 +105,51 @@ class restore_qtype_omerohotspotmulti_plugin extends restore_qtype_plugin {
                 }
             }
 
+            // Never taken from the backup (it is not in one): a restored
+            // subjectid is unproven until after_restore_question() finds
+            // a valid local_omeroembed token for it.
+            $data->subjectverified = 0;
             $newitemid = $DB->insert_record('qtype_omerohotspotmulti_options', $data);
             $this->set_mapping('qtype_omerohotspotmulti_options', $oldid, $newitemid);
+        }
+    }
+
+    /**
+     * Runs after the whole restore: marks each question restored here as
+     * verified, and authorises its connection for this course, when the
+     * backup carried a valid local_omeroembed token for that connection
+     * (see restore_local_omeroembed_plugin's own
+     * process_local_omeroembed_subject_authorisation()). Done here rather
+     * than in process_omerohotspotmulti() because questions are restored before the
+     * course-level data that holds the tokens. Without a token - an older
+     * backup, a hand-edited one, one from another site - the question
+     * keeps today's behaviour: its slide loads only where the
+     * connection's owner teaches.
+     */
+    public function after_restore_question() {
+        global $DB;
+
+        $restored = $DB->get_records('backup_ids_temp', [
+            'backupid' => $this->get_restoreid(),
+            'itemname' => 'qtype_omerohotspotmulti_options',
+        ], '', 'id, newitemid');
+        foreach ($restored as $item) {
+            $options = $DB->get_record('qtype_omerohotspotmulti_options', ['id' => $item->newitemid], 'id, subjectid');
+            if (!$options) {
+                continue;
+            }
+            $mapping = $this->get_mapping('local_omeroembed_subjectauth', $options->subjectid);
+            if (!$mapping) {
+                continue;
+            }
+            $DB->set_field('qtype_omerohotspotmulti_options', 'subjectverified', 1, ['id' => $options->id]);
+            \local_omeroembed\subject_repository::grant_for_course(
+                (int) $options->subjectid,
+                (int) $this->task->get_courseid(),
+                \local_omeroembed\subject_repository::ORIGIN_RESTORE,
+                $mapping->parentitemid ? (int) $mapping->parentitemid : null,
+                (int) $this->task->get_userid()
+            );
         }
     }
 }

@@ -105,10 +105,21 @@ $plugin->component = 'qtype_omerohotspotmulti';
 // with no ownership check). Verified live the same way: a tampered
 // subjectid belonging to a different user is rejected, the current
 // user's own subjects save exactly as before.
-$plugin->version   = 2026120100;
+//
+// 2026120300 (1.2.0): a question reused in a course its connection's
+// owner does not teach (shared question bank, or a restored course) no
+// longer loses its slide - see local_omeroembed's own 2026120300 entry
+// for the full design. This plugin's part: a new options field,
+// subjectverified, set when the question is saved (ownership is already
+// checked there) or on restore from a backup carrying a valid token for
+// the connection; renderer.php authorises a verified question's
+// connection for the course it is shown in. Existing questions are
+// marked verified on upgrade only where the connection's owner created
+// or last edited them.
+$plugin->version   = 2026120300;
 $plugin->requires  = 2024100100;
 $plugin->maturity  = MATURITY_STABLE;
-$plugin->release   = '1.1.3';
+$plugin->release   = '1.2.0';
 $plugin->supported = [405, 503]; // Inclusive range (4.5-5.3) - core requires exactly [min, max], not a discrete list.
 
 // A sibling of qtype_omerohotspot, not a mode of it - a click is correct
@@ -119,6 +130,8 @@ $plugin->supported = [405, 503]; // Inclusive range (4.5-5.3) - core requires ex
 // rather than duplicating either. Can never be installed without it.
 // Pinned to the build carrying the matching proxy.php access-control and
 // write-up sanitisation fixes (2026112500, release 1.7.1).
+// Raised to 2026120300 (release 1.8.0) for the course grants this
+// plugin's own subjectverified flag feeds.
 $plugin->dependencies = [
-    'local_omeroembed' => 2026112500,
+    'local_omeroembed' => 2026120300,
 ];

@@ -48,6 +48,9 @@ class qtype_omerohotspotmulti_question extends question_graded_automatically {
     /** @var int local_omeroembed_subjects.id - which OMERO connection. */
     public $subjectid;
 
+    /** @var bool Whether subjectid was chosen by the connection's own owner - see db/install.xml. */
+    public $subjectverified = false;
+
     /** @var string OMERO image id. */
     public $imageid;
 

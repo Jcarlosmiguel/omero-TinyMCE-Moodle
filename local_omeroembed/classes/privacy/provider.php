@@ -72,6 +72,15 @@ use core_privacy\local\request\writer;
  * local/omeroembed:hotspotauthor are also all checked at course context).
  * local_omeroembed_subjects is scoped to CONTEXT_USER instead - it isn't
  * tied to any one course at all, it belongs to the teacher directly.
+ *
+ * local_omeroembed_subject_grants (the courses a connection may be used in
+ * without its owner teaching there) has no personal data of its own to
+ * export: it is a property of the connection, so its rows are removed
+ * with the connection they belong to (subject_repository::
+ * delete_all_for_users()). Its grantedby column records whose restore or
+ * question view carried the connection into a course - authorship of a
+ * course-level setting, treated like the createdby on the hotspot tables
+ * above rather than as a data trail about that person.
  */
 class provider implements
         // This plugin stores personal data.
@@ -397,7 +406,7 @@ class provider implements
         global $DB;
 
         if ($context instanceof \context_user) {
-            $DB->delete_records('local_omeroembed_subjects', ['userid' => $context->instanceid]);
+            \local_omeroembed\subject_repository::delete_all_for_users([$context->instanceid]);
             return;
         }
 
@@ -426,7 +435,7 @@ class provider implements
         $userid = $contextlist->get_user()->id;
         foreach ($contextlist->get_contexts() as $context) {
             if ($context instanceof \context_user && $context->instanceid == $userid) {
-                $DB->delete_records('local_omeroembed_subjects', ['userid' => $userid]);
+                \local_omeroembed\subject_repository::delete_all_for_users([$userid]);
                 continue;
             }
 
@@ -453,8 +462,7 @@ class provider implements
         $context = $userlist->get_context();
 
         if ($context instanceof \context_user) {
-            [$usersql, $userparams] = $DB->get_in_or_equal($userlist->get_userids(), SQL_PARAMS_NAMED);
-            $DB->delete_records_select('local_omeroembed_subjects', "userid $usersql", $userparams);
+            \local_omeroembed\subject_repository::delete_all_for_users($userlist->get_userids());
             return;
         }
 

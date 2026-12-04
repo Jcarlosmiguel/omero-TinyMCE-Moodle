@@ -75,6 +75,22 @@ class qtype_omerohotspot_renderer extends qtype_renderer {
         ]);
 
         $courseid = $this->page->course->id ?? SITEID;
+        // A question reused from a shared question bank is shown in a
+        // course its connection's owner may not teach. If the owner chose
+        // this connection for this question (subjectverified), using the
+        // question here is what authorises it for this course - a no-op
+        // whenever the owner already teaches the course, or the course
+        // already has a grant (including one the owner has since removed).
+        if (!empty($question->subjectverified)) {
+            global $USER;
+            \local_omeroembed\subject_repository::grant_for_course(
+                (int) $question->subjectid,
+                (int) $courseid,
+                \local_omeroembed\subject_repository::ORIGIN_QUESTION,
+                null,
+                (int) $USER->id
+            );
+        }
         $proxyparams = array_filter([
             'images' => $question->imageid,
             'dataset' => $question->datasetid,

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<XMLDB PATH="local/omeroembed/db" VERSION="20260802" COMMENT="XMLDB file for Moodle local/omeroembed"
+<XMLDB PATH="local/omeroembed/db" VERSION="20261203" COMMENT="XMLDB file for Moodle local/omeroembed"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     xsi:noNamespaceSchemaLocation="../../../lib/xmldb/xmldb.xsd"
 >
@@ -176,6 +176,27 @@
       </KEYS>
       <INDEXES>
         <INDEX NAME="userid-name" UNIQUE="true" FIELDS="userid, name"/>
+      </INDEXES>
+    </TABLE>
+    <TABLE NAME="local_omeroembed_subject_grants" COMMENT="Courses a subject may be used in even though its owner holds no teaching role there - see subject_repository::resolve_for_course(). A row is only ever written from evidence a user cannot forge: a site-key-sealed token carried in a course backup (origin 'restore'), or a hotspot question whose subject was set by its real owner (origin 'question').">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="subjectid" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" COMMENT="local_omeroembed_subjects.id"/>
+        <FIELD NAME="courseid" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false"/>
+        <FIELD NAME="origin" TYPE="char" LENGTH="16" NOTNULL="true" SEQUENCE="false" COMMENT="'restore' or 'question' - how the authorisation reached this course, shown to the subject's owner"/>
+        <FIELD NAME="sourcecourseid" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="The course the backup was made from, for origin 'restore' - display only, never a foreign key (that course may since have been deleted)"/>
+        <FIELD NAME="grantedby" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" COMMENT="The user whose restore, or whose view of the question, created this row"/>
+        <FIELD NAME="revoked" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Set by the subject's owner on mysubjects.php. The row is kept, not deleted, so the same course is not silently re-authorised the next time the question is viewed"/>
+        <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+        <KEY NAME="subjectid" TYPE="foreign" FIELDS="subjectid" REFTABLE="local_omeroembed_subjects" REFFIELDS="id"/>
+        <KEY NAME="courseid" TYPE="foreign" FIELDS="courseid" REFTABLE="course" REFFIELDS="id"/>
+        <KEY NAME="grantedby" TYPE="foreign" FIELDS="grantedby" REFTABLE="user" REFFIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="subjectid-courseid" UNIQUE="true" FIELDS="subjectid, courseid"/>
       </INDEXES>
     </TABLE>
   </TABLES>

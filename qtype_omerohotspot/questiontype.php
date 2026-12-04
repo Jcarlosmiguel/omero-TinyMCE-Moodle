@@ -92,6 +92,11 @@ class qtype_omerohotspot extends question_type {
         $record = new \stdClass();
         $record->questionid = $question->id;
         $record->subjectid = (int) $question->subjectid;
+        // Ownership was checked at the top of this method, so this row's
+        // subject is now known to be its owner's own choice - what lets a
+        // question shared through a question bank authorise the
+        // connection for the course it is used in (see renderer.php).
+        $record->subjectverified = 1;
         $record->imageid = $question->imageid ?? '';
         $record->datasetid = $question->datasetid ?? '';
         $record->geometry = json_encode($geometry);
@@ -145,6 +150,7 @@ class qtype_omerohotspot extends question_type {
 
         /** @var qtype_omerohotspot_question $question */
         $question->subjectid = (int) $questiondata->options->subjectid;
+        $question->subjectverified = !empty($questiondata->options->subjectverified);
         $question->imageid = $questiondata->options->imageid;
         $question->datasetid = $questiondata->options->datasetid;
         // Both run through the same shared validation as saving/restoring,

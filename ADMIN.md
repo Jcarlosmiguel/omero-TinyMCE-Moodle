@@ -55,6 +55,38 @@ If a teacher reports a subject they need isn't available, or an
 course) to add it themselves via `mysubjects.php` - not something an
 admin needs to do on their behalf.
 
+### When content moves to another course
+
+A connection can be used in a course when its owner teaches there. It can
+also be used in a course its owner does **not** teach, in two situations,
+both automatic:
+
+- **A course is backed up and restored, copied, or imported into another
+  course.** Every backup carries a sealed authorisation for each
+  connection usable in the course at that moment, whoever makes the
+  backup. On restore, the embeds are re-pointed at the new course and the
+  connections they actually use are authorised for it. The authorisation
+  is sealed with this site's own encryption key: it contains no OMERO
+  credentials, cannot be produced by editing a backup file, and means
+  nothing on another site.
+- **A hotspot question is used from a shared question bank.** A question
+  whose connection was chosen by that connection's own owner authorises
+  it for any course on this site where the question is used.
+
+The owner always knows: they get a Moodle notification the first time one
+of their connections is authorised for a course they do not teach, and
+`mysubjects.php` lists every such course ("Courses using your
+connections") with a **Remove** button. A removed course stays removed -
+a later restore or view of the question does not bring it back - until
+the owner chooses **Allow again**.
+
+Worth knowing when deciding who gets backup permission in a course:
+anyone who can back up a course can carry the connections used in it to
+another course they can restore into. That was a deliberate choice, so a
+colleague can reuse a course without asking each connection's owner to
+re-author it; the notification and the Remove button are the owner's
+control over it.
+
 ## Restricting who sees the "OMERO embed" button in TinyMCE
 
 This plugin is a niche one - most teachers on a given site may never use
@@ -272,33 +304,27 @@ of the events the observer reacts to, so it sticks. It's only re-split
 apart the next time something else changes that quiz's structure (adding
 another question, deleting one, dragging a slot, or repaginating).
 
-### A question/embed shared across courses breaks if its subject's owner doesn't teach the new course
+### Connections do not follow content to another site, or out of an old backup
 
-As of the 2026-11-25 security fix pack, `proxy.php` requires that an
-embed's subject (the OMERO service account it authenticates as) belongs
-to someone who holds `moodle/course:manageactivities` in the course the
-request is actually coming from - this closes a real gap where any
-enrolled user could substitute another teacher's subject id and browse
-their OMERO account (see `local_omeroembed/version.php`'s 2026112500
-entry for the full explanation).
+Content that moves to a course its connection's owner does not teach
+keeps working - see "When content moves to another course" above. Two
+cases are outside that:
 
-One legitimate workflow this affects: reusing a `qtype_omerohotspot`/
-`qtype_omerohotspotmulti` question from a shared question bank in a
-course the original author doesn't teach. The embed/question itself
-still exists and still grades correctly - only the slide viewer fails to
-load, since the subject check now fails for that course.
+- **A backup made before `local_omeroembed` 1.8.0** carries no
+  authorisation. Restoring one behaves as it did before: the embed is
+  re-pointed at the new course, but its slide only loads if the
+  connection's owner teaches there. Make a fresh backup of the original
+  course, or have a teacher of the new course re-save the embed with one
+  of their own connections.
+- **Restoring on a different Moodle site.** Connections (and their OMERO
+  credentials) are never included in a backup, and another site cannot
+  read this site's authorisations. A teacher there re-saves the content
+  with a connection of their own.
 
-**Workaround for now:** whoever reuses the question in the new course
-should re-save it there with one of their own subjects selected, rather
-than relying on the original author's. There's no way around this today
-without an explicit action from someone who teaches the new course - it
-isn't automatic.
-
-**Planned fix, not yet built:** resolving the subject through the
-quiz's own question reference instead of (or in addition to) the
-subject's owner, so a question legitimately shared via a question bank
-keeps working without every reuse needing its own re-save. Tracked as
-follow-up work, not scheduled yet.
+A hotspot question restored without a valid authorisation behaves the
+same way: it still grades correctly, and its slide loads once the
+connection's owner teaches the course or a teacher re-saves the question
+with their own connection.
 
 ## Troubleshooting
 

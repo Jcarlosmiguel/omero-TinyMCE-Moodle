@@ -548,10 +548,33 @@ defined('MOODLE_INTERNAL') || die();
 // release notes after 1.7.1's zip had already been built once, so 1.7.1
 // itself can't carry the updated text. Bumped solely to let the current
 // release notes be published; same fixes as 1.7.1.
-$plugin->version   = 2026112501;
+//
+// 2026120300 (1.8.0): closes the limitation the 2026112500 entry left
+// open - content restored into, or reused in, a course its connection's
+// owner does not teach stopped loading its slide. Two separate breaks:
+// - resolve_for_course() only accepted a connection whose owner teaches
+// the course. It now also accepts one the course holds a grant for
+// (new table local_omeroembed_subject_grants). A grant is only ever
+// created from evidence a user cannot forge: a token sealed with this
+// site's own core\encryption key, written into every course backup for
+// each connection usable in that course and checked on restore; or a
+// hotspot question whose connection was chosen by its real owner
+// (the qtypes' new subjectverified flag). The authorisation travels
+// inside the backup file, whoever makes the backup (user's decision).
+// - a restored embed's iframe still named the course it was backed up
+// from, so proxy.php's require_login() refused anyone only enrolled in
+// the new one. after_restore_module()/after_restore_course() now re-point it
+// (classes/restore_content_rewriter.php) - core's link decoder has no
+// support for local plugins.
+// The owner is never left unaware: a notification when a course is
+// authorised, and a list on mysubjects.php with Remove/Allow again.
+// Backups made before this version carry no token (restore behaves as
+// before, apart from the re-pointing), and nothing transfers between
+// sites - another site cannot open this site's tokens.
+$plugin->version   = 2026120300;
 $plugin->requires  = 2024100100;         // Requires this Moodle version (4.5+).
 $plugin->component = 'local_omeroembed'; // Full name of the plugin (used for diagnostics).
-$plugin->release   = '1.7.2';
+$plugin->release   = '1.8.0';
 $plugin->maturity  = MATURITY_STABLE;
 // Supported must be a strict [min, max] pair (core validates count()==2
 // in lib/classes/plugininfo/base.php - anything else throws a

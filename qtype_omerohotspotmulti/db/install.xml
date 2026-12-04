@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<XMLDB PATH="question/type/omerohotspotmulti/db" VERSION="20260804" COMMENT="XMLDB file for Moodle question/type/omerohotspotmulti"
+<XMLDB PATH="question/type/omerohotspotmulti/db" VERSION="20261203" COMMENT="XMLDB file for Moodle question/type/omerohotspotmulti"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     xsi:noNamespaceSchemaLocation="../../../../lib/xmldb/xmldb.xsd"
 >
@@ -13,6 +13,7 @@
         <FIELD NAME="datasetid" TYPE="char" LENGTH="32" NOTNULL="false" SEQUENCE="false" COMMENT="OMERO dataset id, if the student is meant to browse a dataset rather than one fixed image - same convention as author.php's own 'dataset' param"/>
         <FIELD NAME="geometry" TYPE="text" NOTNULL="true" SEQUENCE="false" COMMENT="JSON ARRAY of {type,x,y,rx,ry,rotation} objects - plural sibling of local_omeroembed_hotspots.geometry"/>
         <FIELD NAME="openingview" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="Optional JSON {x,y,zm} - the pan/zoom position the slide should open on for a student, same shape/meaning as local_omeroembed's own author.js 'Set as opening view' feature, and identical to qtype_omerohotspot_options.openingview. Blank/null means OMERO's own default view (whole slide, default zoom) - never required, unlike geometry."/>
+        <FIELD NAME="subjectverified" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="1 once subjectid is known to have been chosen by the connection's own owner: set when the question is saved (save_question_options() checks ownership), or on restore from a backup carrying a valid local_omeroembed token for it. Only a verified question authorises its connection for the course it is used in - see renderer.php. Never included in a backup."/>
       </FIELDS>
       <KEYS>
         <KEY NAME="primary" TYPE="primary" FIELDS="id"/>

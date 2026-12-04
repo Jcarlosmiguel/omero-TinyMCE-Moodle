@@ -33,18 +33,13 @@
  * in a backup that excluded user data shouldn't ever happen, but skipping
  * defensively is safer than inserting a row with userid=0).
  *
- * SCOPE NOTE: this only restores the 8 database rows. The actual
- * <iframe src="…/proxy.php/{courseid}/{subject}?…embedid=…"> HTML a teacher
- * pasted into a Label/Page is plain content core's own link-decoder doesn't
- * know how to rewrite (it's not a pluginfile.php/@@PLUGINFILE@@/course-
- * module-id pattern core recognises) - it gets copied into the restored
- * course verbatim, old courseid and all. That's a real, separate gap (a
- * duplicated/restored embed's iframe still points at the *original*
- * course's proxy.php path), pre-existing and unrelated to whether these 8
- * tables round-trip - out of scope here, since the reviewer's report was
- * specifically about the rows being silently dropped, not about rewriting
- * embed HTML. Would need its own restore_decode_content()/content-decoder
- * pass if ever tackled.
+ * Embed HTML itself: the <iframe src="…/proxy.php/{courseid}/{subject}?…">
+ * a teacher inserted into a Label/Page is plain content core's own
+ * link-decoder cannot rewrite for a local plugin, so it arrives still
+ * naming the course it was backed up from. after_restore_module() and
+ * after_restore_course() fix that (see classes/restore_content_rewriter.php),
+ * and are also where a connection carried in by this backup is authorised
+ * for the new course.
  */
 class restore_local_omeroembed_plugin extends restore_local_plugin {
     /**
@@ -55,6 +50,10 @@ class restore_local_omeroembed_plugin extends restore_local_plugin {
     protected function define_course_plugin_structure() {
         $paths = [];
 
+        $paths[] = new restore_path_element(
+            'local_omeroembed_subject_authorisation',
+            $this->get_pathfor('/subject_authorisations/subject_authorisation')
+        );
         $paths[] = new restore_path_element(
             'local_omeroembed_embed_tracking',
             $this->get_pathfor('/embed_trackings/embed_tracking')
@@ -83,6 +82,114 @@ class restore_local_omeroembed_plugin extends restore_local_plugin {
         );
 
         return $paths;
+    }
+
+    /**
+     * Returns the paths to be handled by this plugin at activity level -
+     * only the connection authorisations, see the backup class's own
+     * define_module_plugin_structure() for why they are repeated there.
+     *
+     * @return array
+     */
+    protected function define_module_plugin_structure() {
+        return [
+            new restore_path_element(
+                'local_omeroembed_subject_authorisation',
+                $this->get_pathfor('/subject_authorisations/subject_authorisation')
+            ),
+        ];
+    }
+
+    /** @var string backup_ids_temp item name for a connection this backup carries a valid token for. */
+    const SUBJECTAUTH_MAPPING = 'local_omeroembed_subjectauth';
+
+    /**
+     * Process one sealed connection authorisation - see
+     * subject_repository::issue_token(). Nothing is granted here: a token
+     * only records that this backup may authorise the connection, and
+     * after_restore_module()/after_restore_course() (and each hotspot
+     * qtype's own after_restore_question()) then grant it only where
+     * restored content actually uses it. A token that does not verify - hand-edited, from a
+     * different site, or for a connection since deleted - is ignored, which
+     * leaves that connection exactly as usable as it was without one.
+     *
+     * @param array|object $data
+     */
+    public function process_local_omeroembed_subject_authorisation($data) {
+        $data = (object) $data;
+        $verified = \local_omeroembed\subject_repository::verify_token($data->token ?? null);
+        if ($verified === null || $verified['subjectid'] !== (int) $data->id) {
+            return;
+        }
+        $this->set_mapping(
+            self::SUBJECTAUTH_MAPPING,
+            $verified['subjectid'],
+            $verified['subjectid'],
+            false,
+            null,
+            $verified['sourcecourseid']
+        );
+    }
+
+    /**
+     * Runs once everything has been restored, for a restore that brings
+     * the course itself: re-points every embed at this course (see
+     * restore_content_rewriter), then authorises the connections those
+     * embeds use, where the backup carried a valid token for them. The
+     * re-pointing happens for every backup, token or not.
+     */
+    public function after_restore_course() {
+        $courseid = (int) $this->task->get_courseid();
+        $rewriter = new \local_omeroembed\restore_content_rewriter((int) $this->task->get_old_courseid(), $courseid);
+        $this->grant_for_segments($rewriter->run(), $rewriter->get_rewritten_count());
+    }
+
+    /**
+     * The same for one restored activity - the only hook that runs for an
+     * Import or a merge into an existing course, which never read the
+     * course-level data.
+     */
+    public function after_restore_module() {
+        $courseid = (int) $this->task->get_courseid();
+        $rewriter = new \local_omeroembed\restore_content_rewriter((int) $this->task->get_old_courseid(), $courseid);
+        $this->grant_for_segments($rewriter->run_module((int) $this->task->get_moduleid()), $rewriter->get_rewritten_count());
+    }
+
+    /**
+     * Authorises, for the course being restored into, each connection the
+     * re-pointed content uses and this backup carried a valid token for.
+     *
+     * @param string[] $segments {subject} path segments found in the content.
+     * @param int $rewritten How many pieces of content were re-pointed, for the log.
+     */
+    private function grant_for_segments(array $segments, int $rewritten): void {
+        global $DB;
+
+        if ($rewritten > 0) {
+            $this->task->log('local_omeroembed: re-pointed ' . $rewritten .
+                ' piece(s) of content at this course', backup::LOG_INFO);
+        }
+
+        foreach ($segments as $segment) {
+            // A segment is a connection id, or (embeds from before
+            // connections were per-teacher) a plain name - see
+            // subject_repository::resolve_for_course().
+            $segment = (string) $segment;
+            $conditions = ctype_digit($segment) ? ['id' => (int) $segment] : ['name' => $segment];
+            foreach ($DB->get_records('local_omeroembed_subjects', $conditions, 'id ASC', 'id') as $subject) {
+                $mapping = $this->get_mapping(self::SUBJECTAUTH_MAPPING, $subject->id);
+                if (!$mapping) {
+                    continue;
+                }
+                \local_omeroembed\subject_repository::grant_for_course(
+                    (int) $subject->id,
+                    (int) $this->task->get_courseid(),
+                    \local_omeroembed\subject_repository::ORIGIN_RESTORE,
+                    $mapping->parentitemid ? (int) $mapping->parentitemid : null,
+                    (int) $this->task->get_userid()
+                );
+            }
+        }
     }
 
     /**

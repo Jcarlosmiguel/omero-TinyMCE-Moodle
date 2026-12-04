@@ -148,7 +148,331 @@ class subject_repository {
     public static function delete(int $id, int $userid): void {
         global $DB;
 
+        if (!$DB->record_exists('local_omeroembed_subjects', ['id' => $id, 'userid' => $userid])) {
+            return;
+        }
+        $DB->delete_records('local_omeroembed_subject_grants', ['subjectid' => $id]);
         $DB->delete_records('local_omeroembed_subjects', ['id' => $id, 'userid' => $userid]);
+    }
+
+    /**
+     * Removes every connection these users own, and the grants that hang
+     * off them - the privacy provider's erasure path.
+     *
+     * @param int[] $userids
+     * @return void
+     */
+    public static function delete_all_for_users(array $userids): void {
+        global $DB;
+
+        if (!$userids) {
+            return;
+        }
+        [$usersql, $userparams] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED);
+        $DB->delete_records_select(
+            'local_omeroembed_subject_grants',
+            "subjectid IN (SELECT id FROM {local_omeroembed_subjects} WHERE userid $usersql)",
+            $userparams
+        );
+        $DB->delete_records_select('local_omeroembed_subjects', "userid $usersql", $userparams);
+    }
+
+    /** @var string Grant created from a token carried in a course backup. */
+    const ORIGIN_RESTORE = 'restore';
+
+    /** @var string Grant created because a hotspot question with an owner-set subject is used in the course. */
+    const ORIGIN_QUESTION = 'question';
+
+    /**
+     * Whether $subjectid may be used in $courseid through a grant rather
+     * than through its owner's own role there - see resolve_for_course().
+     *
+     * @param int $subjectid
+     * @param int $courseid
+     * @return bool
+     */
+    private static function has_active_grant(int $subjectid, int $courseid): bool {
+        global $DB;
+
+        return $DB->record_exists(
+            'local_omeroembed_subject_grants',
+            ['subjectid' => $subjectid, 'courseid' => $courseid, 'revoked' => 0]
+        );
+    }
+
+    /**
+     * Authorises a subject for a course its owner does not teach.
+     *
+     * Callers must only reach this with evidence a user cannot forge - a
+     * token verify_token() accepted, or a question options row flagged
+     * subjectverified. It does nothing when the owner already holds
+     * OWNER_CAPABILITY in the course (no grant is needed), or when a row
+     * already exists for this pair, revoked or not: an owner's "Remove"
+     * on mysubjects.php has to stick, and a question-origin grant would
+     * otherwise be recreated the next time the question is displayed.
+     *
+     * @param int $subjectid
+     * @param int $courseid
+     * @param string $origin One of the ORIGIN_* constants.
+     * @param int|null $sourcecourseid The course the backup came from, if known.
+     * @param int $grantedby
+     * @return bool True if a new grant was created.
+     */
+    public static function grant_for_course(
+        int $subjectid,
+        int $courseid,
+        string $origin,
+        ?int $sourcecourseid,
+        int $grantedby
+    ): bool {
+        global $DB;
+
+        if ($courseid <= 0 || $courseid == SITEID) {
+            return false;
+        }
+        $subject = $DB->get_record('local_omeroembed_subjects', ['id' => $subjectid], 'id, userid, name');
+        if (!$subject || !$DB->record_exists('course', ['id' => $courseid])) {
+            return false;
+        }
+        if ($DB->record_exists('local_omeroembed_subject_grants', ['subjectid' => $subjectid, 'courseid' => $courseid])) {
+            return false;
+        }
+        if (has_capability(self::OWNER_CAPABILITY, \context_course::instance($courseid), (int) $subject->userid)) {
+            return false;
+        }
+
+        try {
+            $DB->insert_record('local_omeroembed_subject_grants', (object) [
+                'subjectid' => $subjectid,
+                'courseid' => $courseid,
+                'origin' => $origin,
+                'sourcecourseid' => $sourcecourseid,
+                'grantedby' => $grantedby,
+                'revoked' => 0,
+                'timecreated' => time(),
+            ]);
+        } catch (\dml_exception $e) {
+            // Two requests for the same question page raced on the
+            // unique (subjectid, courseid) index - the other one won.
+            return false;
+        }
+
+        self::notify_owner($subject, $courseid, $origin, $sourcecourseid, $grantedby);
+        return true;
+    }
+
+    /**
+     * Tells a subject's owner that it has just been authorised for a course
+     * they do not teach, so that is never silent. A failure to send must
+     * not undo the grant or break the restore/page that triggered it.
+     *
+     * @param \stdClass $subject Row with ->id, ->userid, ->name.
+     * @param int $courseid
+     * @param string $origin
+     * @param int|null $sourcecourseid
+     * @param int $grantedby
+     * @return void
+     */
+    private static function notify_owner(
+        \stdClass $subject,
+        int $courseid,
+        string $origin,
+        ?int $sourcecourseid,
+        int $grantedby
+    ): void {
+        try {
+            $owner = \core_user::get_user($subject->userid);
+            if (!$owner || $owner->deleted) {
+                return;
+            }
+            $course = get_course($courseid);
+            $by = \core_user::get_user($grantedby);
+            $details = (object) [
+                'subject' => format_string($subject->name),
+                'course' => format_string($course->fullname, true, ['context' => \context_course::instance($courseid)]),
+                'by' => $by ? fullname($by) : '',
+                'url' => self::mysubjects_url_for((int) $subject->userid, $sourcecourseid),
+            ];
+
+            $message = new \core\message\message();
+            $message->component = 'local_omeroembed';
+            $message->name = 'subjectgranted';
+            $message->userfrom = \core_user::get_noreply_user();
+            $message->userto = $owner;
+            $message->subject = get_string('subjectgranted_subject', 'local_omeroembed', $details);
+            $message->fullmessage = get_string('subjectgranted_' . $origin, 'local_omeroembed', $details);
+            $message->fullmessageformat = FORMAT_PLAIN;
+            $message->fullmessagehtml = '';
+            $message->smallmessage = $message->subject;
+            $message->notification = 1;
+            $message->contexturl = $details->url;
+            $message->contexturlname = get_string('mysubjectstitle', 'local_omeroembed');
+            message_send($message);
+        } catch (\Throwable $e) {
+            debugging('local_omeroembed: could not notify subject owner: ' . $e->getMessage(), DEBUG_DEVELOPER);
+        }
+    }
+
+    /**
+     * A mysubjects.php link the owner can actually open. That page is
+     * reached through a course the viewer teaches, and by definition the
+     * owner does not teach the course just authorised - so this uses the
+     * course the backup came from when they teach that, or otherwise any
+     * course they do teach.
+     *
+     * @param int $ownerid
+     * @param int|null $sourcecourseid
+     * @return string
+     */
+    private static function mysubjects_url_for(int $ownerid, ?int $sourcecourseid): string {
+        global $DB;
+
+        $viacourse = 0;
+        if (
+            $sourcecourseid && $DB->record_exists('course', ['id' => $sourcecourseid]) &&
+            has_capability(self::OWNER_CAPABILITY, \context_course::instance($sourcecourseid), $ownerid)
+        ) {
+            $viacourse = $sourcecourseid;
+        } else {
+            $courses = get_user_capability_course(self::OWNER_CAPABILITY, $ownerid, true, '', '', 1);
+            if ($courses) {
+                $viacourse = (int) reset($courses)->id;
+            }
+        }
+        if (!$viacourse) {
+            return (new \moodle_url('/my/'))->out(false);
+        }
+        return (new \moodle_url('/local/omeroembed/mysubjects.php', ['courseid' => $viacourse]))->out(false);
+    }
+
+    /**
+     * Every course one of this teacher's own subjects is authorised in
+     * through a grant, for mysubjects.php - revoked ones included, so the
+     * owner can allow a course again.
+     *
+     * @param int $userid The owner.
+     * @return \stdClass[] Grant rows plus ->subjectname and ->coursefullname, newest first.
+     */
+    public static function get_grants_for_user(int $userid): array {
+        global $DB;
+
+        return array_values($DB->get_records_sql(
+            "SELECT g.*, s.name AS subjectname, c.fullname AS coursefullname
+               FROM {local_omeroembed_subject_grants} g
+               JOIN {local_omeroembed_subjects} s ON s.id = g.subjectid
+               JOIN {course} c ON c.id = g.courseid
+              WHERE s.userid = :userid
+           ORDER BY g.timecreated DESC, g.id DESC",
+            ['userid' => $userid]
+        ));
+    }
+
+    /**
+     * Revokes or re-allows one grant - only for the subject's own owner,
+     * and a mismatch behaves like "no such row", as everywhere else here.
+     *
+     * @param int $grantid
+     * @param int $userid The owner.
+     * @param bool $revoked
+     * @return void
+     */
+    public static function set_grant_revoked(int $grantid, int $userid, bool $revoked): void {
+        global $DB;
+
+        $owned = $DB->record_exists_sql(
+            "SELECT 1
+               FROM {local_omeroembed_subject_grants} g
+               JOIN {local_omeroembed_subjects} s ON s.id = g.subjectid
+              WHERE g.id = :grantid AND s.userid = :userid",
+            ['grantid' => $grantid, 'userid' => $userid]
+        );
+        if ($owned) {
+            $DB->set_field('local_omeroembed_subject_grants', 'revoked', $revoked ? 1 : 0, ['id' => $grantid]);
+        }
+    }
+
+    /**
+     * The subjects a backup of $courseid may carry authorisation for:
+     * everything resolve_for_course() would accept there - entries owned by
+     * someone holding OWNER_CAPABILITY in the course, plus entries already
+     * granted to it (so a copy of a copy keeps working).
+     *
+     * @param int $courseid
+     * @return int[] local_omeroembed_subjects.id values.
+     */
+    public static function get_usable_in_course(int $courseid): array {
+        global $DB;
+
+        $ids = $DB->get_fieldset_select(
+            'local_omeroembed_subject_grants',
+            'subjectid',
+            'courseid = :courseid AND revoked = 0',
+            ['courseid' => $courseid]
+        );
+
+        $context = \context_course::instance($courseid);
+        foreach ($DB->get_records('local_omeroembed_subjects', null, 'id ASC', 'id, userid') as $subject) {
+            if (has_capability(self::OWNER_CAPABILITY, $context, (int) $subject->userid)) {
+                $ids[] = (int) $subject->id;
+            }
+        }
+        return array_values(array_unique(array_map('intval', $ids)));
+    }
+
+    /**
+     * A sealed statement that $subjectid was validly usable in $courseid
+     * when a backup of that course was made - what lets the authorisation
+     * travel inside the backup file. Sealed with this site's own
+     * core\encryption key (the one that already protects stored OMERO
+     * passwords), so only this site can produce or read one: a
+     * hand-edited backup cannot mint a token, and a backup taken to a
+     * different site carries tokens that site cannot open - which is
+     * right, since its subject ids mean something else there.
+     *
+     * @param int $subjectid
+     * @param int $courseid The course being backed up.
+     * @return string|null Null when the subject is not usable in that course.
+     */
+    public static function issue_token(int $subjectid, int $courseid): ?string {
+        global $DB;
+
+        if (self::resolve_for_course((string) $subjectid, $courseid) !== $subjectid) {
+            return null;
+        }
+        $ownerid = $DB->get_field('local_omeroembed_subjects', 'userid', ['id' => $subjectid]);
+        return \core\encryption::encrypt(json_encode([
+            's' => $subjectid,
+            'o' => (int) $ownerid,
+            'c' => $courseid,
+            't' => time(),
+        ]));
+    }
+
+    /**
+     * Checks a token issue_token() produced. Accepted only if it opens with
+     * this site's key and the subject still exists with the same owner.
+     *
+     * @param string|null $token
+     * @return array{subjectid: int, sourcecourseid: int}|null
+     */
+    public static function verify_token(?string $token): ?array {
+        global $DB;
+
+        if ($token === null || $token === '') {
+            return null;
+        }
+        try {
+            $payload = json_decode(\core\encryption::decrypt($token), true);
+        } catch (\Throwable $e) {
+            return null;
+        }
+        if (!is_array($payload) || !isset($payload['s'], $payload['o'], $payload['c'])) {
+            return null;
+        }
+        if (!$DB->record_exists('local_omeroembed_subjects', ['id' => (int) $payload['s'], 'userid' => (int) $payload['o']])) {
+            return null;
+        }
+        return ['subjectid' => (int) $payload['s'], 'sourcecourseid' => (int) $payload['c']];
     }
 
     /**
@@ -182,6 +506,12 @@ class subject_repository {
      * accepted consequence: an embed stops working in a course once its
      * entry's owner no longer holds OWNER_CAPABILITY there (e.g. they left
      * the course) - another teacher re-picks one of their own entries.
+     *
+     * The one other way in is a course grant (has_active_grant()): content
+     * that legitimately arrives in a course its entry's owner does not
+     * teach - a restored or imported course, a hotspot question reused
+     * from a shared question bank - carries its authorisation with it.
+     * See grant_for_course() for the only two things that create one.
      * has_capability() rather than is_enrolled() so category-level
      * managers and site admins (the owner of every entry migrated from the
      * old site-wide list - see db/upgrade.php's 2026080100 step) still
@@ -219,6 +549,12 @@ class subject_repository {
         $context = \context_course::instance($courseid);
         foreach ($candidates as $candidate) {
             if (has_capability(self::OWNER_CAPABILITY, $context, (int) $candidate->userid)) {
+                return (int) $candidate->id;
+            }
+            // The owner does not teach here, but the entry was carried in
+            // by a course restore or a shared question - see
+            // grant_for_course() for the only two ways a grant is made.
+            if (self::has_active_grant((int) $candidate->id, $courseid)) {
                 return (int) $candidate->id;
             }
         }
