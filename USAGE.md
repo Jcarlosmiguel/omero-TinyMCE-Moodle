@@ -143,6 +143,12 @@ whole page, so their place in your text is never lost.
 - **If the slide shows "Image not found"** immediately after loading, it's
   usually a temporary hiccup that resolves itself on a retry - if it
   persists, let whoever manages the plugin's settings know.
+- **It works in any current browser, and on tablets and phones.** Chrome,
+  Edge, Firefox and Safari have all been tested, at desktop, iPad and
+  phone screen sizes. On a touch screen, students tap the slide to answer
+  a hotspot question or place a pin, and drag to draw a shape. The
+  annotation toolbar's buttons are small for fingers, so they need a
+  careful tap.
 
 ## Organising your OMERO connections
 

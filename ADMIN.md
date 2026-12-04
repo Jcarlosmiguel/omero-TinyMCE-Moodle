@@ -192,6 +192,73 @@ the authoring tool the button opens independently requires
 so there's no risk of under-restricting by adjusting this capability
 alone.
 
+## Browsers, tablets and phones
+
+The plugins use no browser-specific features and need no app or
+extension: any current version of Chrome, Edge, Firefox or Safari works,
+on a computer, a tablet or a phone.
+
+### What was tested (December 2026, `local_omeroembed` 1.10.1)
+
+An automated run drove every page in real browser engines and took a
+screenshot of every step: 2,968 checks in all, none failing.
+
+| Browser | Screens |
+|---|---|
+| Chrome and Edge (Chromium) | Desktop 1366x768 and 1920x1080 |
+| Firefox | Desktop 1366x768 and 1920x1080 |
+| Safari (WebKit) | Desktop 1440x900 and 1280x720 |
+| Safari on iPad (WebKit, touch) | iPad Mini, iPad, iPad Pro 11 and iPad Pro 12.9, each in portrait and landscape |
+| Safari on iPhone (WebKit, touch) | iPhone 14 |
+| Chrome on Android (Chromium, touch) | Galaxy Tab S4 and Pixel 7 |
+
+All 17 combinations were run on Moodle 4.5.16 and 5.3.1. The three
+desktop browsers and an iPad in both orientations were run on 5.0.12,
+5.1.9 and 5.2.5.
+
+On each combination:
+
+- **As a student:** open an embedded slide, pan, zoom, place a pin, draw
+  an ellipse and a rectangle, select and delete an annotation, open the
+  help, and answer both kinds of hotspot activity.
+- **As a teacher:** answer both hotspot question types in a quiz preview,
+  open the heatmap page, the built-in guide and "Manage your OMERO
+  connections", insert a slide from the editor button's dialog, and open
+  a hotspot question for editing.
+- **On every page:** the slide and its controls fit the screen with no
+  sideways scrolling, and the browser reports no script errors.
+
+Tablets and phones were emulated: the device's screen size, pixel density
+and touch input, in the same browser engine the device uses. No physical
+tablet or phone was used, and two-finger pinch zoom was not part of the
+run. Safari was tested through its engine, WebKit, on Linux, which is not
+identical to Safari on macOS or iPadOS.
+
+### What the run found, fixed in `local_omeroembed` 1.10.1 and the question types 1.2.3
+
+- **Tapping the slide did nothing on a touch screen in Safari's engine.**
+  A hotspot question could not be answered and a pin could not be placed.
+  The slide viewer handles touches itself, and the browser then sent no
+  "click" for the plugin to act on. Taps are now recognised directly from
+  the touch itself. Mouse use is unchanged.
+- **Every click on a hotspot question's slide caused a script error, in
+  every browser.** The answer was still saved with the page, but the
+  attempt page was never told there were unsaved changes, so Moodle
+  could not warn a student leaving the page with an unsaved answer.
+- **The heatmap page's slide was blank after a site's address changed**
+  (for example from http to https, or a new host name), for tracking set
+  up before the change. The address is now rebuilt for the current site
+  each time the page is opened.
+
+### What it noted, not changed
+
+- **The annotation toolbar is small for fingers.** Its buttons are 24
+  pixels and its colour dots 12 pixels; the usual guideline for touch is
+  44. They work on a tablet but need a careful tap.
+- **A 4-pixel sideways scroll on the quiz page on a phone, Moodle 5.3
+  only.** It comes from Moodle's own quiz navigation row, not from anything
+  these plugins add to the page.
+
 ## Performance overhead
 
 Measured directly (2026-08-05, re-verified as still valid 2026-08-06 after
@@ -424,6 +491,13 @@ that slot on the quiz's Questions tab) - that specific action isn't one
 of the events the observer reacts to, so it sticks. It's only re-split
 apart the next time something else changes that quiz's structure (adding
 another question, deleting one, dragging a slot, or repaginating).
+
+### The annotation toolbar is small on a touch screen
+
+The student annotation toolbar was designed for a mouse: its buttons are
+24 pixels and its colour dots 12 pixels, below the 44 pixels usually
+recommended for fingers. Everything on it works on a tablet or phone, but
+it needs a careful tap. See "Browsers, tablets and phones" above.
 
 ### Connections do not follow content to another site, or out of an old backup
 

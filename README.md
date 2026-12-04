@@ -161,6 +161,20 @@ browser tab open. Gathered data has a configurable retention period
 - OMERO.web with omero-iviewer installed (developed and tested against
   OMERO 5.22.1 / omero-iviewer v0.17.0)
 - PHP curl extension (used for all server-to-server OMERO requests)
+- Any current browser: Chrome, Edge, Firefox or Safari, on a computer,
+  tablet or phone. Nothing to install on the student's side.
+
+**Browsers and devices tested.** In December 2026 every student and
+teacher page was run automatically in Chrome/Edge, Firefox and Safari's
+engine (WebKit), at desktop sizes and on emulated iPads (Mini, standard,
+Pro 11 and Pro 12.9, portrait and landscape), an emulated iPhone and an
+emulated Android tablet and phone, across Moodle 4.5 to 5.3: 2,968
+checks, none failing. Three bugs it found are fixed in `local_omeroembed`
+1.10.1 and the question types 1.2.3, including taps on the slide not
+registering on a touch screen in Safari's engine. Tablets and phones were
+emulated, not physical devices. See
+[ADMIN.md](ADMIN.md#browsers-tablets-and-phones) for the full list and
+what the run does not cover.
 
 **Compatibility note on omero-iviewer:** this plugin works around a real
 bug in the exact iviewer version above - its own
@@ -263,6 +277,7 @@ do about each one - briefly: a stale OMERO session costs one extra request
 on self-heal rather than failing outright, new settings need a first save
 before their defaults take effect, there's no way to give a
 duplicated/re-used slide a different display name beyond OMERO's own,
+the student annotation toolbar is small for fingers on a touch screen,
 and a connection does not follow content to a different Moodle site or
 out of a backup made before `local_omeroembed` 1.10.0 (within one site,
 restored, copied, imported and question-bank-shared content keeps
